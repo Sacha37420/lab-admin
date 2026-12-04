@@ -84,8 +84,8 @@ test('chaque route : méthode, chemin, corps, paramètres', async () => {
   assert.deepEqual(await run(client.workspaceOpen('mon-app')), { method: 'POST', path: '/projects/mon-app/workspace' });
   // espace-chat I3 : l'éditeur reste SANS corps ; une conversation porte sa cible.
   assert.deepEqual(await run(client.workspaceOpen('mon-app', 'editor')), { method: 'POST', path: '/projects/mon-app/workspace' });
-  assert.deepEqual(await run(client.workspaceOpen('mon-app', 'chat-claude')),
-    { method: 'POST', path: '/projects/mon-app/workspace', body: { target: 'chat-claude' } });
+  assert.deepEqual(await run(client.workspaceOpen('mon-app', 'conversation')),
+    { method: 'POST', path: '/projects/mon-app/workspace', body: { target: 'conversation' } });
   assert.deepEqual(await run(client.workspaceOpen('mon-app', 'chat-vibe')),
     { method: 'POST', path: '/projects/mon-app/workspace', body: { target: 'chat-vibe' } });
   assert.deepEqual(await run(client.workspaceClose('mon-app')), { method: 'DELETE', path: '/projects/mon-app/workspace' });
@@ -123,31 +123,45 @@ test('I9 : formes exactes, erreurs nommées, adresse de pgAdmin', async () => {
   assert.equal(isWorkspaceUrl('https://lab.example.org/pg/hassan/', origin), false);
 });
 
-test("l'URL rendue doit être celle de la cible demandée (espace-chat I3)", () => {
+test("l'URL rendue doit être celle de la cible demandée (espace-chat I3, claude-code-app-builder v3 I1)", () => {
   const origin = 'https://lab.example.org';
   const editor = 'https://lab.example.org/ws/hassan/?ticket=abc';
-  const claude = 'https://lab.example.org/ws/hassan/_chat/?agent=claude&ticket=abc';
+  const conv = 'https://lab.example.org/ws/hassan/?workspace=/tmp/lab-ws/conversation.code-workspace&ticket=abc';
+  const convEnc = 'https://lab.example.org/ws/hassan/?workspace=%2Ftmp%2Flab-ws%2Fconversation.code-workspace&ticket=abc';
   const vibe = 'https://lab.example.org/ws/hassan/_chat/?agent=vibe&ticket=abc';
+  const oldClaude = 'https://lab.example.org/ws/hassan/_chat/?agent=claude&ticket=abc';
   assert.ok(isWorkspaceTargetUrl(editor, origin, 'editor'));
-  assert.ok(isWorkspaceTargetUrl(claude, origin, 'chat-claude'));
+  assert.ok(isWorkspaceTargetUrl(conv, origin, 'conversation'));
+  assert.ok(isWorkspaceTargetUrl(convEnc, origin, 'conversation'));
   assert.ok(isWorkspaceTargetUrl(vibe, origin, 'chat-vibe'));
   // Un moteur qui ignore `target` rend l'éditeur : jamais ouvert à la place d'une conversation.
-  assert.equal(isWorkspaceTargetUrl(editor, origin, 'chat-claude'), false);
+  assert.equal(isWorkspaceTargetUrl(editor, origin, 'conversation'), false);
   assert.equal(isWorkspaceTargetUrl(editor, origin, 'chat-vibe'), false);
-  // Ni l'inverse, ni un assistant pour l'autre.
-  assert.equal(isWorkspaceTargetUrl(claude, origin, 'editor'), false);
+  // Ni l'inverse, ni une cible pour une autre ; l'ancienne conversation Claude (ACP) n'est plus rien.
+  assert.equal(isWorkspaceTargetUrl(conv, origin, 'editor'), false);
+  assert.equal(isWorkspaceTargetUrl(vibe, origin, 'editor'), false);
   assert.equal(isWorkspaceTargetUrl('https://lab.example.org/ws/hassan/_chat?ticket=abc', origin, 'editor'), false);
-  assert.equal(isWorkspaceTargetUrl(claude, origin, 'chat-vibe'), false);
-  assert.equal(isWorkspaceTargetUrl(vibe, origin, 'chat-claude'), false);
-  for (const bad of ['https://evil.example/ws/hassan/_chat/?agent=claude&ticket=abc',
-                     'http://lab.example.org/ws/hassan/_chat/?agent=claude',
-                     'https://lab.example.org/ws/hassan/_chat/?ticket=abc',                 // pas d'assistant
-                     'https://lab.example.org/ws/hassan/_chat/autre?agent=claude',          // autre chemin
-                     'https://lab.example.org/ws/_chat/?agent=claude',                      // pas d'uid
-                     'https://lab.example.org/pg/hassan/_chat/?agent=claude', 'javascript:alert(1)', '', null, undefined]) {
-    assert.equal(isWorkspaceTargetUrl(bad, origin, 'chat-claude'), false, String(bad));
+  assert.equal(isWorkspaceTargetUrl(conv, origin, 'chat-vibe'), false);
+  assert.equal(isWorkspaceTargetUrl(vibe, origin, 'conversation'), false);
+  assert.equal(isWorkspaceTargetUrl(oldClaude, origin, 'conversation'), false);
+  for (const bad of ['https://evil.example/ws/hassan/?workspace=/tmp/lab-ws/conversation.code-workspace&ticket=abc',
+                     'http://lab.example.org/ws/hassan/?workspace=/tmp/lab-ws/conversation.code-workspace',
+                     'https://lab.example.org/ws/hassan/?ticket=abc',                                          // pas de disposition
+                     'https://lab.example.org/ws/hassan/?workspace=/home/coder/autre.code-workspace&ticket=a',  // autre fichier
+                     'https://lab.example.org/ws/hassan/?workspace=/tmp/lab-ws/conversation.code-workspace&workspace=/x', // doublé
+                     'https://lab.example.org/ws/hassan/autre?workspace=/tmp/lab-ws/conversation.code-workspace',     // autre chemin
+                     'https://lab.example.org/ws/hassan/_chat/?workspace=/tmp/lab-ws/conversation.code-workspace',
+                     'https://lab.example.org/ws/?workspace=/tmp/lab-ws/conversation.code-workspace',               // pas d'uid
+                     'https://lab.example.org/pg/hassan/?workspace=/tmp/lab-ws/conversation.code-workspace',
+                     'javascript:alert(1)', '', null, undefined]) {
+    assert.equal(isWorkspaceTargetUrl(bad, origin, 'conversation'), false, String(bad));
   }
-  assert.deepEqual(Object.keys(WORKSPACE_TARGET_TEXT).sort(), ['chat-claude', 'chat-vibe', 'editor']);
+  for (const bad of ['https://lab.example.org/ws/hassan/_chat/?ticket=abc', 'https://lab.example.org/ws/hassan/_chat/autre?agent=vibe']) {
+    assert.equal(isWorkspaceTargetUrl(bad, origin, 'chat-vibe'), false, bad);
+  }
+  assert.equal(isWorkspaceTargetUrl(oldClaude, origin, 'chat-claude' as never), false);
+  assert.deepEqual(Object.keys(WORKSPACE_TARGET_TEXT).sort(), ['chat-vibe', 'conversation', 'editor']);
+  assert.equal(WORKSPACE_TARGET_TEXT['conversation'].label, 'Claude');
 });
 
 test('un nom ou une clé piégés ne changent pas de route', async () => {

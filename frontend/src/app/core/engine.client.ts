@@ -100,11 +100,45 @@ export function toEngineError(err: unknown): EngineError {
 /** `workspace` de `GET /me`, `GET /devs` et de la réponse d'ouverture (§3.6). */
 export interface WorkspaceInfo {
   open: boolean;
-  app?: string;
+  /**
+   * Chantier claude-code-app-builder, I1 (v2) : présent quand `open` vaut `true`.
+   * ABSENT (moteur antérieur) ⇒ lu comme `projet` — passer par `workspaceMode()`.
+   */
+  mode?: WorkspaceMode;
+  /** Le projet ouvert ; `null` en `conception`. */
+  app?: string | null;
+  /** En `conception` seulement : la spécification d'App Builder (une étiquette, jamais vérifiée par le moteur). */
+  spec_id?: number;
   opened_by?: string;
   opened_at?: string;
   last_activity?: string;
   github_token?: boolean;
+  git_identity?: boolean;
+}
+
+/** I1 (v2) : ce sur quoi l'espace est ouvert. */
+export type WorkspaceMode = 'projet' | 'conception';
+
+/**
+ * Mode d'un objet `workspace` (`GET /me`, `GET /devs`, réponse d'ouverture).
+ * `null` : espace fermé (ou objet absent). Un `mode` absent ou inconnu se lit
+ * `projet` (I4) ; `conception` exige en plus un `spec_id` entier ≥ 1, sans
+ * quoi on ne saurait ni l'afficher ni le rouvrir — lu `projet` aussi.
+ */
+export function workspaceMode(ws: WorkspaceInfo | null | undefined): WorkspaceMode | null {
+  if (!ws || ws.open !== true) return null;
+  if (ws.mode === 'conception' && isSpecId(ws.spec_id)) return 'conception';
+  return 'projet';
+}
+
+/** Identifiant de spécification acceptable par I1 : entier ≥ 1 (jamais un booléen ni une chaîne). */
+export function isSpecId(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
+}
+
+/** « Conception (spec n° 12) » — le libellé d'I4, un seul endroit. */
+export function conceptionLabel(specId: number): string {
+  return `Conception (spec n° ${specId})`;
 }
 
 export interface RemainingStep {
@@ -317,8 +351,12 @@ export interface TicketRequest { title: string; body: string; scope: 'app' | 'la
 export interface Ticket { repository: string; number: number; url: string; }
 export interface AutoDeploy { app: string; enabled: boolean; available: boolean; }
 
-/** Ce qu'on ouvre dans l'espace (contrat espace-chat I3). Absent côté moteur ⇒ `editor`. */
-export type WorkspaceTarget = 'editor' | 'chat-claude' | 'chat-vibe';
+/**
+ * Ce qu'on ouvre dans l'espace (contrat espace-chat I3 ; claude-code-app-builder v3, I1/I6).
+ * Absent côté moteur ⇒ `editor`. `conversation` : VS Code en disposition « conversation »
+ * (Claude, extension officielle d'Anthropic). `chat-claude` n'existe plus (le moteur rend 400).
+ */
+export type WorkspaceTarget = 'editor' | 'conversation' | 'chat-vibe';
 
 export interface WorkspaceOpened {
   url: string;
@@ -328,6 +366,13 @@ export interface WorkspaceOpened {
   app: string;
   reused: boolean;
   ticket_expires_in: number;
+  workspace: WorkspaceInfo;
+}
+
+/** `POST /design/workspace` (claude-code-app-builder, I1 v3). */
+export interface DesignOpened {
+  url: string;
+  target?: 'conversation';
   workspace: WorkspaceInfo;
 }
 
@@ -1115,13 +1160,21 @@ export class EngineClient {
   }
 
   // §3.6
-  /** Éditeur : sans corps, comme avant I3. Conversation : `{"target": "chat-claude" | "chat-vibe"}`. */
+  /** Éditeur : sans corps, comme avant I3. Sinon `{"target": "conversation" | "chat-vibe"}`. */
   workspaceOpen(app: string, target: WorkspaceTarget = 'editor'): Observable<WorkspaceOpened> {
     return this.call('POST', `/projects/${seg(app)}/workspace`, target === 'editor' ? undefined : { target });
   }
   workspaceClose(app: string): Observable<{ app: string; closed: boolean }> {
     return this.call('DELETE', `/projects/${seg(app)}/workspace`);
   }
+
+  // Espace « conception » (claude-code-app-builder, I1 v2) — soi-même uniquement, pas de `?as=`.
+  /** Ouvre (ou rejoint, même spec) l'espace en conception. Remplace un espace ouvert sur un projet. */
+  designOpen(specId: number): Observable<DesignOpened> {
+    return this.call('POST', '/design/workspace', { spec_id: specId });
+  }
+  /** `closed: false` : aucun espace en conception (un espace ouvert sur un projet n'est jamais fermé ici). */
+  designClose(): Observable<{ closed: boolean }> { return this.call('DELETE', '/design/workspace'); }
 
   // I9 — soi-même uniquement : ces trois routes n'ont pas de `?as=`.
   databasePassword(): Observable<DatabasePassword> { return this.call('GET', '/me/database-password'); }
@@ -1319,30 +1372,42 @@ export function isWorkspaceUrl(url: unknown, origin: string): url is string {
   return isLabToolUrl(url, origin, '/ws/');
 }
 
-/** L'assistant attendu dans l'URL d'une conversation (espace-chat I3). */
-const CHAT_AGENT: Record<Exclude<WorkspaceTarget, 'editor'>, string> = { 'chat-claude': 'claude', 'chat-vibe': 'vibe' };
+/** Le fichier d'espace VS Code de la disposition « conversation » (claude-code-app-builder v3, I1). */
+export const CONVERSATION_WORKSPACE = '/tmp/lab-ws/conversation.code-workspace';
 
 /**
- * L'URL rendue est-elle bien celle de la cible DEMANDÉE (espace-chat I3) ?
- * Éditeur : `/ws/<uid>/…` hors `_chat`. Conversation : exactement
- * `/ws/<uid>/_chat/` avec `agent=claude|vibe`. Un moteur qui ignorerait
- * `target` rendrait l'URL de l'éditeur : on ne l'ouvre pas à la place d'une
- * conversation (sur un téléphone, ce serait VS Code dans l'onglet courant).
+ * L'URL rendue est-elle bien celle de la cible DEMANDÉE ?
+ *  - `editor` : `/ws/<uid>/…` hors `_chat`, sans paramètre `workspace` ;
+ *  - `conversation` (v3) : exactement `/ws/<uid>/` avec
+ *    `workspace=/tmp/lab-ws/conversation.code-workspace` ;
+ *  - `chat-vibe` : exactement `/ws/<uid>/_chat/` avec `agent=vibe`.
+ * Un moteur qui ignorerait `target` rendrait l'URL de l'éditeur : on ne l'ouvre
+ * pas à la place d'une conversation (sur un téléphone, ce serait VS Code complet
+ * dans l'onglet courant).
  */
 export function isWorkspaceTargetUrl(url: unknown, origin: string, target: WorkspaceTarget): url is string {
   if (!isWorkspaceUrl(url, origin)) return false;
   const u = new URL(url);
-  const chat = /^\/ws\/[^/]+\/_chat\/$/.test(u.pathname);
-  if (target === 'editor') return !/^\/ws\/[^/]+\/_chat(\/|$)/.test(u.pathname);
-  return chat && u.searchParams.get('agent') === CHAT_AGENT[target];
+  const root = /^\/ws\/[^/]+\/$/.test(u.pathname);
+  switch (target) {
+    case 'editor':
+      return !/^\/ws\/[^/]+\/_chat(\/|$)/.test(u.pathname) && !u.searchParams.has('workspace');
+    case 'conversation':
+      return root && u.searchParams.getAll('workspace').length === 1
+        && u.searchParams.get('workspace') === CONVERSATION_WORKSPACE;
+    case 'chat-vibe':
+      return /^\/ws\/[^/]+\/_chat\/$/.test(u.pathname) && u.searchParams.get('agent') === 'vibe';
+    default:
+      return false;
+  }
 }
 
 /** Libellés des trois ouvertures — un seul endroit pour la liste et la page d'un projet. */
 export const WORKSPACE_TARGET_TEXT: Record<WorkspaceTarget, { label: string; opening: string; unexpected: string }> = {
   'editor': { label: 'VS Code', opening: "Ouverture de l'éditeur… (jusqu'à 30 secondes)",
               unexpected: "Le moteur a rendu une adresse d'éditeur inattendue : elle n'a pas été ouverte." },
-  'chat-claude': { label: 'Claude Code', opening: "Ouverture de la conversation Claude Code… (jusqu'à 30 secondes)",
-                   unexpected: "Le moteur a rendu une adresse de conversation inattendue : elle n'a pas été ouverte." },
+  'conversation': { label: 'Claude', opening: "Ouverture de la conversation Claude… (jusqu'à 30 secondes)",
+                    unexpected: "Le moteur a rendu une adresse de conversation inattendue : elle n'a pas été ouverte." },
   'chat-vibe': { label: 'Mistral Vibe', opening: "Ouverture de la conversation Mistral Vibe… (jusqu'à 30 secondes)",
                  unexpected: "Le moteur a rendu une adresse de conversation inattendue : elle n'a pas été ouverte." },
 };

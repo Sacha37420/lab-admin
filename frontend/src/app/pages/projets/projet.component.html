@@ -24,23 +24,26 @@
       <div class="pj-card">
         <h2>Éditeur du projet (VS Code)</h2>
         <p class="pj-hint">
-          Un VS Code dans le navigateur, limité à ce projet, avec Claude Code et Mistral Vibe dans
-          son terminal (vos propres comptes). Un seul éditeur à la fois par personne ; il se ferme
+          Un VS Code dans le navigateur, limité à ce projet, avec Claude et Mistral Vibe
+          (vos propres comptes). Un seul éditeur à la fois par personne ; il se ferme
           après 30 minutes sans activité, sans rien perdre.
         </p>
         <p class="pj-hint">
-          <strong>Claude Code</strong> et <strong>Mistral Vibe</strong> ouvrent la conversation seule,
-          pensée pour le téléphone : même projet, même espace, mêmes limites, sans l'éditeur autour.
+          <strong>Claude</strong> ouvre VS Code réduit à la conversation avec Claude ; <strong>Mistral Vibe</strong>
+          ouvre la conversation seule. Pensés pour le téléphone : même projet, même espace, mêmes limites.
         </p>
+        @if (conceptionHint(p.owner); as hint) { <p class="pj-hint" role="note">{{ hint }}</p> }
         <div class="pj-row pj-open-row">
           <button type="button" class="btn-primary" (click)="openWorkspace()" [disabled]="wsBusy()">
             {{ wsLabel('editor', 'Ouvrir dans VS Code') }}
           </button>
-          <button type="button" class="btn-secondary" (click)="openWorkspace('chat-claude')" [disabled]="wsBusy()"
-                  aria-label="Ouvrir la conversation Claude Code de ce projet">
-            {{ wsLabel('chat-claude', 'Claude Code') }}
+          <button type="button" class="btn-secondary" (click)="openWorkspace('conversation')" [disabled]="wsBusy()"
+                  title="VS Code réduit à la conversation avec Claude, pensé pour le téléphone"
+                  aria-label="Ouvrir la conversation Claude de ce projet">
+            {{ wsLabel('conversation', 'Claude') }}
           </button>
           <button type="button" class="btn-secondary" (click)="openWorkspace('chat-vibe')" [disabled]="wsBusy()"
+                  title="Conversation seule, pensée pour le téléphone"
                   aria-label="Ouvrir la conversation Mistral Vibe de ce projet">
             {{ wsLabel('chat-vibe', 'Mistral Vibe') }}
           </button>

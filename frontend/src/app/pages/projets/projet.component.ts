@@ -7,7 +7,7 @@ import { EngineService } from '../../core/engine.service';
 import {
   Commits, EngineError, Job, Logs, Me, ProjectDetail, SqlCell, SqlResult,
   Ticket, WORKSPACE_TARGET_TEXT, WorkspaceOpened, WorkspaceTarget, isWorkspaceTargetUrl, repoPage, stateLabel,
-  toEngineError, verdictLabel,
+  conceptionLabel, toEngineError, verdictLabel, workspaceMode,
 } from '../../core/engine.client';
 import { beginOpening } from '../../core/tool-tab';
 import { JobSuiviComponent } from '../../shared/job-suivi/job-suivi.component';
@@ -264,6 +264,7 @@ export class ProjetComponent implements OnInit {
           return;
         }
         this.wsOpened.set(opened.workspace);
+        if (this.me()?.uid === opened.uid) this.me.update(m => m ? { ...m, workspace: opened.workspace } : m);
         this.project.update(p => p ? { ...p, workspace: { open: true } } : p);
         if (opening.deliver(opened.url) === 'blocked') {
           this.wsNotice.set('Le navigateur a bloqué le nouvel onglet : autorisez les fenêtres surgissantes pour ce site, puis cliquez de nouveau.');
@@ -275,6 +276,17 @@ export class ProjetComponent implements OnInit {
         this.wsError.set(toEngineError(err));
       },
     });
+  }
+
+  /**
+   * Mon espace est ouvert en conception (claude-code-app-builder, I4) et ce projet est le mien :
+   * l'ouvrir ici remplacera la conception. `null` sinon. Fermer la conception se fait sur
+   * l'accueil ou la page Projets (bloc « Conception (spec n° X) »).
+   */
+  conceptionHint(owner: string): string | null {
+    const me = this.me();
+    if (!me?.uid || me.uid !== owner || workspaceMode(me.workspace) !== 'conception' || !me.workspace?.spec_id) return null;
+    return `Votre espace est ouvert en ${conceptionLabel(me.workspace.spec_id).toLowerCase()} : ouvrir ce projet le remplacera.`;
   }
 
   /** Libellé d'un des trois boutons : l'attente s'affiche sur celui qui a été pressé. */

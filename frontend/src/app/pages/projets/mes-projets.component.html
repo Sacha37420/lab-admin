@@ -42,7 +42,7 @@
               @for (d of devs(); track d.uid) {
                 @if (d.uid !== self()?.uid) {
                   <option [value]="d.uid" [selected]="shown()?.viewed_as === d.uid">
-                    {{ d.uid }} — {{ d.projects }} projet(s){{ d.workspace.open ? ', espace ouvert' : '' }}
+                    {{ d.uid }} — {{ d.projects }} projet(s){{ devWorkspace(d) }}
                   </option>
                 }
               }
@@ -69,6 +69,11 @@
         </div>
       </div>
       @if (viewError()) { <p class="pj-error" role="alert">{{ viewError() }}</p> }
+
+      <!-- ── Mon espace en conception (claude-code-app-builder, I4) : jamais en ?as= ─ -->
+      @if (!viewingOther()) {
+        <app-conception-espace [workspace]="self()?.workspace" (changed)="recheckGithub()" />
+      }
 
       <!-- ── « Tout tester » : suivi et résultat par app ─────────────────── -->
       @if (runAllError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
@@ -182,8 +187,9 @@
         @if (projectsError()) { <p class="pj-error" role="alert">{{ projectsError() }}</p> }
         @if (visible().length === 0) { <div class="pj-state">Aucun projet ne correspond à « {{ filter() }} ».</div> }
         @else {
-          <p class="pj-hint"><strong>VS Code</strong> ouvre l'éditeur complet ; <strong>Claude Code</strong> et
-            <strong>Mistral Vibe</strong> ouvrent la conversation seule, pensée pour le téléphone.</p>
+          <p class="pj-hint"><strong>VS Code</strong> ouvre l'éditeur complet ; <strong>Claude</strong> ouvre VS Code réduit à la
+            conversation avec Claude (votre abonnement) ; <strong>Mistral Vibe</strong> ouvre la conversation seule. Les deux
+            derniers sont pensés pour le téléphone.</p>
         }
         @for (section of sections(); track section.key) {
           <div class="pj-section" [attr.data-kind]="section.key">
@@ -242,9 +248,9 @@
                   <span class="pj-open" role="group" [attr.aria-label]="'Ouvrir ' + p.name">
                     <button type="button" class="btn-secondary" (click)="openWorkspace(p)" [disabled]="!!wsBusy()"
                             [attr.aria-label]="'Ouvrir ' + p.name + ' dans VS Code'">{{ wsLabel(p, 'editor') }}</button>
-                    <button type="button" class="btn-secondary" (click)="openWorkspace(p, 'chat-claude')" [disabled]="!!wsBusy()"
-                            title="Conversation seule, pensée pour le téléphone"
-                            [attr.aria-label]="'Ouvrir la conversation Claude Code de ' + p.name">{{ wsLabel(p, 'chat-claude') }}</button>
+                    <button type="button" class="btn-secondary" (click)="openWorkspace(p, 'conversation')" [disabled]="!!wsBusy()"
+                            title="VS Code réduit à la conversation avec Claude, pensé pour le téléphone"
+                            [attr.aria-label]="'Ouvrir la conversation Claude de ' + p.name">{{ wsLabel(p, 'conversation') }}</button>
                     <button type="button" class="btn-secondary" (click)="openWorkspace(p, 'chat-vibe')" [disabled]="!!wsBusy()"
                             title="Conversation seule, pensée pour le téléphone"
                             [attr.aria-label]="'Ouvrir la conversation Mistral Vibe de ' + p.name">{{ wsLabel(p, 'chat-vibe') }}</button>
