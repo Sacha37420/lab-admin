@@ -3,8 +3,9 @@ import { RouterLink } from '@angular/router';
 import { EngineService } from '../../core/engine.service';
 import { KeycloakService } from '../../core/keycloak.service';
 import {
-  EngineError, InitStep, Me, Profile, Project, profileOf, projectCounts, toEngineError,
+  EngineError, InitStep, Me, Profile, Project, profileOf, projectCounts, toEngineError, workspaceMode,
 } from '../../core/engine.client';
+import { ConceptionEspaceComponent } from '../../shared/conception/conception-espace.component';
 
 type StepState = 'done' | 'todo' | 'now' | 'unknown';
 interface Step { title: string; text: string; state: StepState; link?: string; href?: string; action?: string; }
@@ -17,7 +18,7 @@ interface Step { title: string; text: string; state: StepState; link?: string; h
 @Component({
   selector: 'app-accueil',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, ConceptionEspaceComponent],
   templateUrl: './accueil.component.html',
 })
 export class AccueilComponent implements OnInit {
@@ -66,7 +67,8 @@ export class AccueilComponent implements OnInit {
           : linked === true ? { link: '/projets', action: 'Créer mon premier projet' } : {}) },
       { title: 'L\'ouvrir dans VS Code',
         text: 'Un éditeur dans le navigateur, limité à votre projet, avec un terminal et vos assistants (Claude Code, Mistral Vibe).',
-        state: me?.workspace?.open ? 'now' : 'unknown' },
+        // Un espace en conception (I4) n'est pas « votre projet ouvert dans VS Code ».
+        state: workspaceMode(me?.workspace) === 'projet' ? 'now' : 'unknown' },
       { title: 'Pousser votre code sur GitHub',
         text: 'Avec git push, depuis l\'éditeur. Seul ce qui est sur GitHub peut être mis en ligne.',
         state: has(p => !!p.github?.head || !!p.deployed) },
@@ -115,6 +117,11 @@ export class AccueilComponent implements OnInit {
       next: r => this.projects.set(r.projects ?? []),
       error: () => this.projects.set(null),
     });
+  }
+
+  /** Après « Fermer » du bloc de conception : relire l'espace. */
+  reloadMe(): void {
+    this.engine.me().subscribe({ next: me => this.me.set(me), error: () => undefined });
   }
 
   recheckGithub(): void {

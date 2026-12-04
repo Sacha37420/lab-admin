@@ -8,7 +8,7 @@ import { EngineService } from '../../core/engine.service';
 import { KeycloakService } from '../../core/keycloak.service';
 import {
   APP_NAME_RE, DevSummary, EngineError, Group, Job, Me, NameCheck, Profile, Project, ProjectType,
-  WORKSPACE_TARGET_TEXT, WorkspaceTarget,
+  WORKSPACE_TARGET_TEXT, WorkspaceTarget, conceptionLabel, workspaceMode,
   cloisonnementLabel, githubGapLabel, isWorkspaceTargetUrl, projectSections,
   profileOf, stateLabel, toEngineError,
 } from '../../core/engine.client';
@@ -17,6 +17,7 @@ import { beginOpening } from '../../core/tool-tab';
 import { DATE_FORMAT, shortSha } from '../../core/format';
 import { DashboardComponent } from '../dashboard/dashboard.component';
 import { MesSpecificationsComponent } from './mes-specifications.component';
+import { ConceptionEspaceComponent } from '../../shared/conception/conception-espace.component';
 
 /**
  * Page « Projets » (`/projets`, contrat multi-dev I6 v8) : une ligne par projet
@@ -38,7 +39,7 @@ import { MesSpecificationsComponent } from './mes-specifications.component';
 @Component({
   selector: 'app-mes-projets',
   standalone: true,
-  imports: [FormsModule, RouterLink, DatePipe, JobSuiviComponent, DashboardComponent, MesSpecificationsComponent],
+  imports: [FormsModule, RouterLink, DatePipe, JobSuiviComponent, DashboardComponent, MesSpecificationsComponent, ConceptionEspaceComponent],
   templateUrl: './mes-projets.component.html',
 })
 export class MesProjetsComponent implements OnInit {
@@ -254,6 +255,8 @@ export class MesProjetsComponent implements OnInit {
           return;
         }
         this.projects.update(list => list.map(x => ({ ...x, workspace: { open: x.name === p.name && x.owner === p.owner } })));
+        // La réponse dit ce qu'est devenu MON espace (il a pu quitter la conception).
+        if (p.owner === this.self()?.uid) this.self.update(m => m ? { ...m, workspace: opened.workspace } : m);
         if (opening.deliver(opened.url) === 'blocked') {
           this.wsNotice.set({ app: p.name, text: 'Le navigateur a bloqué le nouvel onglet : autorisez les fenêtres surgissantes pour ce site, puis recommencez.' });
         }
@@ -275,6 +278,13 @@ export class MesProjetsComponent implements OnInit {
         return `Trop d'éditeurs sont ouverts sur le lab en ce moment${e.max !== null ? ` (${e.open}/${e.max})` : ''}. Ils se ferment seuls après 30 minutes sans activité : réessayez un peu plus tard.`;
       default: return e.detail;
     }
+  }
+
+  /** Mention de l'espace d'un dev dans la liste du superutilisateur (I4 : mode absent ⇒ projet). */
+  devWorkspace(d: DevSummary): string {
+    const mode = workspaceMode(d.workspace);
+    if (mode === 'conception' && d.workspace.spec_id) return `, ${conceptionLabel(d.workspace.spec_id).toLowerCase()}`;
+    return mode ? ', espace ouvert' : '';
   }
 
   selectDev(uid: string): void {

@@ -53,6 +53,11 @@
         </div>
       }
 
+      <!-- ── Espace en conception (claude-code-app-builder, I4) ──────────── -->
+      @if (me()?.initialized) {
+        <app-conception-espace [workspace]="me()?.workspace" (changed)="reloadMe()" />
+      }
+
       <!-- ── Vos chiffres ─────────────────────────────────────────────────── -->
       @if (counts(); as c) {
         <div class="pj-figures" aria-label="Vos projets en chiffres">

@@ -31,6 +31,24 @@ export const routes: Routes = [
       import('./pages/projets/projet.component').then(m => m.ProjetComponent),
     canActivate: [labGuard],
   },
+  {
+    // Chantier claude-code-app-builder (I4) : ouverte par App Builder, « Concevoir avec Claude
+    // Code ». EXCEPTION VOULUE : pas d'`adminGuard` — la porte habituelle (`labGuard`) seulement ;
+    // c'est le MOTEUR qui décide (dev inscrit, pour lui-même). Ne pas confondre avec l'ancienne
+    // `conception` ci-dessous (redirection vers Projets).
+    path: 'concevoir/:spec_id',
+    loadComponent: () =>
+      import('./pages/concevoir/concevoir.component').then(m => m.ConcevoirComponent),
+    canActivate: [labGuard],
+  },
+  {
+    // Sans numéro : la même page, qui l'affiche comme invalide (message fixe, aucun appel).
+    path: 'concevoir',
+    pathMatch: 'full',
+    loadComponent: () =>
+      import('./pages/concevoir/concevoir.component').then(m => m.ConcevoirComponent),
+    canActivate: [labGuard],
+  },
   // ── Anciennes routes (v10) : pages fusionnées. Une redirection ne donne aucun droit :
   //    la garde de la page d'arrivée s'applique, et le contenu d'admin y reste conditionné
   //    au groupe `admins` (bloc de conception, cartes d'administration).
