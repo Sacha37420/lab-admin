@@ -98,7 +98,7 @@ la liste des anciennes adresses redirigées (`/debug`). Relecture des affirmatio
 - [ ] Parcours navigateur réel (superutilisateur) ; admin non superutilisateur : message « Réservé au superutilisateur »
 **Vérifié le :** 2026-11-14 — non déployé. `npm run test:engine` : 74/74 (62 + 12) ; `npx ng build` sans erreur (node:20-alpine, réseau coupé) ; `grep` hex/`rgb(` dans `pages/modules/` : rien.
 
-## Lot 7 — Page « Concevoir avec Claude Code » et espace en conception   ·   statut : en cours
+## Lot 7 — Page « Concevoir avec Claude Code » et espace en conception   ·   statut : livré
 **Objectif :** App Builder ouvre `/concevoir/<spec_id>` ; la page ouvre l'espace du développeur en conception (`POST /mcp/api/design/workspace`) puis remplace l'onglet par VS Code en disposition « conversation » (Claude). Partout où l'espace est affiché, le mode `conception` se lit « Conception (spec n° X) », avec Ouvrir et Fermer. Contrat : `chantiers/claude-code-app-builder/CONTRAT.md` v3 (I1 consommée, I4 et I6 produites) à la racine du lab ; aucune vue backend.
 **Tâches :**
 - [x] `core/engine.client.ts` : `WorkspaceInfo.mode`/`spec_id` (mode absent ⇒ `projet`, `workspaceMode()`), `designOpen()`, `designClose()` ; cible `conversation` (remplace `chat-claude`) et son contrôle d'URL (`/ws/<uid>/?workspace=/tmp/lab-ws/conversation.code-workspace`)
@@ -106,13 +106,13 @@ la liste des anciennes adresses redirigées (`/debug`). Relecture des affirmatio
 - [x] `core/design.ts` : parcours de la page sans Angular (id invalide ⇒ aucun appel ; confirmation si un projet est ouvert ; attente, délai client 120 s ; une phrase fixe par code d'I1 ; URL validée avant `location.replace`)
 - [x] Route `concevoir/:spec_id` (et `concevoir` sans numéro) : `labGuard`, **sans `adminGuard`** (exception voulue, le moteur décide)
 - [x] Bloc « Conception (spec n° X) » (`shared/conception/`) sur l'accueil et Projets (vue de soi) ; phrase sur la page d'un projet à soi ; mention dans la liste des devs du superutilisateur
-- [ ] Mise en service (après celle du moteur qui sert I1), puis parcours réel depuis App Builder
+- [x] Mise en service (après celle du moteur qui sert I1), puis parcours réel depuis App Builder
 **Tests à passer avant de clore le lot :**
 - [x] `npm run test:engine` (`core/design.spec.ts` : chaque état, chaque erreur d'I1, délai, URL inattendue, mode absent ; `engine.client.spec.ts` : forme `conversation`)
 - [x] `npx ng build` sans erreur ; aucune couleur en dur dans les fichiers ajoutés
 - [x] Navigateur réel (Chromium du runner, conteneur jetable sans réseau, moteur et Keycloak simulés) à 390 px : chaque état de `/concevoir`, bloc de conception avec Ouvrir et Fermer, bouton « Claude » d'I6
-- [ ] Parcours réel avec le moteur à jour (`e2edev` jusqu'à VS Code en conception)
-**Vérifié le :** 2026-12-04 — non déployé. Voir `chantiers/claude-code-app-builder/rapports/lab-admin.md` à la racine du lab.
+- [x] Parcours réel avec le moteur à jour (`e2edev` jusqu'à VS Code en conception)
+**Vérifié le :** 2026-12-04 — en service (frontend construit sous `lab-lock`, `up -d --no-build`, après le moteur) ; cloisonnement `lab-runner` 3/3. Parcours réel en `e2edev` (Chromium du runner, vrai Keycloak, vrai moteur) : `/lab-admin/concevoir/<id>` → `/ws/e2edev/?workspace=/tmp/lab-ws/conversation.code-workspace` ; conteneur conforme à I1 (étiquettes `lab.ws.mode=conception`/`lab.ws.spec`, quatre variables `LAB_*`, deux tmpfs, maison seule) ; même parcours lancé depuis le vrai bouton d'App Builder (spec d'essai) : conversation Claude Code en pleine largeur à 1280 et 390 px, sans défilement horizontal ; `DELETE /mcp/api/design/workspace` → 200, conteneur retiré. Rapport du secteur : `chantiers/claude-code-app-builder/rapports/lab-admin.md` à la racine du lab.
 
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant
