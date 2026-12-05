@@ -369,6 +369,12 @@ class UserCreationPasswordTests(TestCase):
         self.assertEqual(data['password'], self._set_password())
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_password_response_is_not_cached(self):
+        with mock.patch('api.views.send_mail', side_effect=OSError('connexion refusée')):
+            resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
+        self.assertIn('password', resp.json())
+        self.assertIn('no-store', resp['Cache-Control'])
+
 
 class UserCreationInputTests(TestCase):
     """Corps mal formé : refus 400, jamais une erreur 500, et Keycloak n'est pas appelé."""
