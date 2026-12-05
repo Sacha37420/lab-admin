@@ -78,6 +78,15 @@ export const routes: Routes = [
     canActivate: [adminGuard],
   },
   {
+    // Chantier « relais » (I10) : la garde est `adminGuard` ; les routes du moteur
+    // (délégations, état, arrêt) ne répondent qu'au SUPERUTILISATEUR, et la page
+    // affiche leur refus (`detail`) aux autres admins.
+    path: 'relais',
+    loadComponent: () =>
+      import('./pages/relais/relais.component').then(m => m.RelaisComponent),
+    canActivate: [adminGuard],
+  },
+  {
     path: 'forbidden',
     loadComponent: () =>
       import('./pages/forbidden/forbidden.component').then(m => m.ForbiddenComponent),
