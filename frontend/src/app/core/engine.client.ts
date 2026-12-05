@@ -215,6 +215,9 @@ export interface GithubGap {
 /** Nature d'un projet (I5 v10) : app déployée (`deploiement/`) ou service du cadriciel (racine). */
 export type ProjectKind = 'application' | 'outil';
 
+/** Chantier « relais », I3 (v1). */
+export type ProjectAccess = 'owner' | 'delegate' | 'superuser';
+
 export type CloisonnementVerdict = TestVerdict;
 export interface CloisonnementCase { title: string; status: string; }
 /** Dernier lancement du test de cloisonnement connu du moteur, quelle qu'en soit l'origine. */
@@ -231,6 +234,11 @@ export interface Project {
   kind?: ProjectKind;
   /** Absent tant que le moteur en service ne le rend pas : à tolérer (« — »). */
   github?: GithubGap | null;
+  /**
+   * Chantier « relais », I3 (v1) : à quel titre l'appelant voit ce projet. Absent tant que le
+   * moteur en service ne le rend pas.
+   */
+  access?: ProjectAccess;
   name: string;
   owner: string;
   repo_url: string | null;
@@ -1073,6 +1081,111 @@ export function modulesErrorText(e: EngineError, where: 'list' | 'other' = 'othe
   return e.detail;
 }
 
+// ── Relais (chantier « relais », contrat v1 : I2 routes, I6 état de l'orchestrateur) ─
+
+/** `suspended` d'I2 : présent tant que le fichier de suspension existe. */
+export interface RelaisSuspension { by: string; at: string; reason: string; }
+
+/** Une ligne de `.delegations` (I2). */
+export interface Delegation { app: string; delegate: string; owner: string; }
+/** `GET /delegations` : triée par app puis délégué ; `[]` si aucune. */
+export interface Delegations { delegations: Delegation[]; suspended: RelaisSuspension | null; }
+/** `PUT /delegations/{app}/{uid}` : `created: false` = la ligne existait déjà. */
+export interface DelegationAdded { app: string; delegate: string; created: boolean; }
+/** `DELETE /delegations/{app}/{uid}`. */
+export interface DelegationRemoved { app: string; delegate: string; removed: boolean; workspace_closed: boolean; }
+/** `POST /relais/stop` (idempotent : un second arrêt rend des listes vides). */
+export interface RelaisStopped { suspended: RelaisSuspension; workspaces_closed: string[]; previews_stopped: string[]; }
+/** `POST /relais/observe` : ticket d'observateur, usage unique. */
+export interface RelaisObserve { url: string; app: string; }
+
+/** I6 : `mode` de l'orchestrateur. */
+export type OrchestratorMode = 'actif' | 'pause' | 'arrete' | 'hors_plage' | 'auth';
+export type OrchestratorSource = 'pr_nuit' | 'decision' | 'propose';
+export type OrchestratorStep = 'espace' | 'session' | 'tests' | 'correction' | 'pr' | 'attente_fusion' | 'suivi';
+export interface OrchestratorItem { id: string; source: OrchestratorSource | string; app: string; titre: string; depuis: string; }
+export interface OrchestratorCurrent {
+  id: string; app: string; titre: string; etape: OrchestratorStep | string; depuis: string; pr_url: string | null;
+}
+export interface OrchestratorFailure { id: string; app: string; titre: string; etape: string; raison: string; at: string; }
+/** I6 : le fichier `etat.json`, relayé TEL QUEL par le moteur (qui ne l'interprète pas). */
+export interface OrchestratorState {
+  version: number;
+  updated_at: string;
+  mode: OrchestratorMode | string;
+  raison_mode: string;
+  file: OrchestratorItem[];
+  en_cours: OrchestratorCurrent | null;
+  dernier_echec: OrchestratorFailure | null;
+  faits_aujourdhui: number;
+  limite_jour: number;
+}
+
+/** `GET /relais` (I2), après `toRelaisState()`. */
+export interface RelaisState {
+  suspended: RelaisSuspension | null;
+  workspace: { uid: string; open: boolean; app: string | null };
+  orchestrator: OrchestratorState | null;
+  state_age_s: number | null;
+}
+
+/** Longueur maximale de la raison d'un arrêt (I2). */
+export const RELAIS_REASON_MAX = 200;
+
+export function toSuspension(raw: unknown): RelaisSuspension | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  return { by: text(o['by']), at: text(o['at']), reason: text(o['reason']) };
+}
+
+function strOrNull(v: unknown): string | null { return typeof v === 'string' && v !== '' ? v : null; }
+function isObj(v: unknown): v is Record<string, unknown> { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+
+/**
+ * `orchestrator` vient d'un fichier écrit par l'orchestrateur et relayé sans contrôle de forme
+ * (I2 : « s'il est un objet JSON valide ») : chaque champ est lu avec prudence. Un objet est
+ * toujours rendu comme un état (jamais confondu avec « orchestrateur arrêté ») ; seul `null`
+ * (ou une valeur qui n'est pas un objet) donne `null`.
+ */
+export function toOrchestrator(raw: unknown): OrchestratorState | null {
+  if (!isObj(raw)) return null;
+  const item = (v: unknown): OrchestratorItem | null => isObj(v) && typeof v['id'] === 'string'
+    ? { id: v['id'], source: text(v['source']), app: text(v['app']), titre: text(v['titre']), depuis: text(v['depuis']) }
+    : null;
+  const cur = raw['en_cours'];
+  const fail = raw['dernier_echec'];
+  return {
+    version: typeof raw['version'] === 'number' ? raw['version'] : 0,
+    updated_at: text(raw['updated_at']),
+    mode: text(raw['mode']),
+    raison_mode: text(raw['raison_mode']),
+    file: Array.isArray(raw['file']) ? raw['file'].map(item).filter((i): i is OrchestratorItem => i !== null) : [],
+    en_cours: isObj(cur) ? {
+      id: text(cur['id']), app: text(cur['app']), titre: text(cur['titre']), etape: text(cur['etape']),
+      depuis: text(cur['depuis']), pr_url: strOrNull(cur['pr_url']),
+    } : null,
+    dernier_echec: isObj(fail) ? {
+      id: text(fail['id']), app: text(fail['app']), titre: text(fail['titre']), etape: text(fail['etape']),
+      raison: text(fail['raison']), at: text(fail['at']),
+    } : null,
+    faits_aujourdhui: count(raw['faits_aujourdhui']),
+    limite_jour: count(raw['limite_jour']),
+  };
+}
+
+/** `GET /relais` normalisé. */
+export function toRelaisState(raw: unknown): RelaisState {
+  const o = obj(raw);
+  const ws = obj(o['workspace']);
+  const age = o['state_age_s'];
+  return {
+    suspended: toSuspension(o['suspended']),
+    workspace: { uid: text(ws['uid']), open: ws['open'] === true, app: strOrNull(ws['app']) },
+    orchestrator: toOrchestrator(o['orchestrator']),
+    state_age_s: typeof age === 'number' && Number.isFinite(age) ? age : null,
+  };
+}
+
 // ── Client ────────────────────────────────────────────────────────────────────
 
 export interface EngineRequest {
@@ -1224,6 +1337,25 @@ export class EngineClient {
     if (req.settings && Object.keys(req.settings).length) body.settings = req.settings;
     return this.call('POST', '/modules/install', body);
   }
+
+  // Relais (chantier « relais », I2) — superutilisateur seulement ; c'est le moteur qui refuse.
+  delegations(): Observable<Delegations> { return this.call('GET', '/delegations'); }
+  /** Corps vide (I2). */
+  delegationAdd(app: string, uid: string): Observable<DelegationAdded> {
+    return this.call('PUT', `/delegations/${seg(app)}/${seg(uid)}`);
+  }
+  delegationRemove(app: string, uid: string): Observable<DelegationRemoved> {
+    return this.call('DELETE', `/delegations/${seg(app)}/${seg(uid)}`);
+  }
+  /** Type de retour `unknown` à dessein : passer par `toRelaisState()`. */
+  relais(): Observable<unknown> { return this.call('GET', '/relais'); }
+  /** Raison facultative (≤ 200 caractères) ; sans raison, le corps est `{}`. */
+  relaisStop(reason?: string | null): Observable<RelaisStopped> {
+    const r = (reason ?? '').trim().slice(0, RELAIS_REASON_MAX);
+    return this.call('POST', '/relais/stop', r ? { reason: r } : {});
+  }
+  relaisResume(): Observable<{ suspended: null }> { return this.call('POST', '/relais/resume'); }
+  relaisObserve(): Observable<RelaisObserve> { return this.call('POST', '/relais/observe'); }
 
   // §4
   job(id: string, tail = 200): Observable<Job> {
