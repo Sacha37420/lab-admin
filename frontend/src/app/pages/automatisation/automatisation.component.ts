@@ -8,6 +8,7 @@ import { NuitsComponent } from './nuits.component';
 import { PromptsComponent } from './prompts.component';
 import { AutomatisationIntroComponent } from './automatisation-intro.component';
 import { RelaisAutoComponent } from './relais-auto.component';
+import { RelaisCampagneComponent } from './relais-campagne.component';
 
 /**
  * Page « Automatisation » (`/automatisation`, chantier automatisation-ui, I6 v3) : en-tête qui
@@ -19,7 +20,7 @@ import { RelaisAutoComponent } from './relais-auto.component';
 @Component({
   selector: 'app-automatisation',
   standalone: true,
-  imports: [NuitsComponent, RelaisComponent, RelaisAutoComponent, PromptsComponent, AutomatisationIntroComponent],
+  imports: [NuitsComponent, RelaisComponent, RelaisAutoComponent, RelaisCampagneComponent, PromptsComponent, AutomatisationIntroComponent],
   providers: [AutoStore],
   template: `
     <div class="page au-page">
@@ -39,7 +40,7 @@ import { RelaisAutoComponent } from './relais-auto.component';
       <div role="tabpanel" [id]="'au-panel-' + tab()" [attr.aria-labelledby]="'au-tab-' + tab()">
         @switch (tab()) {
           @case ('planifiees') { <app-nuits /> }
-          @case ('relais') { <app-relais-auto /> <app-relais [embedded]="true" /> }
+          @case ('relais') { <app-relais-auto /> <app-relais-campagne /> <app-relais [embedded]="true" /> }
           @case ('prompts') { <app-prompts /> }
         }
       </div>

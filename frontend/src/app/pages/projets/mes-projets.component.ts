@@ -11,6 +11,7 @@ import {
   WORKSPACE_TARGET_TEXT, WorkspaceTarget, conceptionLabel, workspaceMode,
   cloisonnementLabel, githubGapLabel, isWorkspaceTargetUrl, projectSections,
   profileOf, stateLabel, toEngineError,
+  RelaisPr, relaisPrLabel, relaisPrsByApp, toRelaisState,
 } from '../../core/engine.client';
 import { JobSuiviComponent } from '../../shared/job-suivi/job-suivi.component';
 import { beginOpening } from '../../core/tool-tab';
@@ -69,6 +70,23 @@ export class MesProjetsComponent implements OnInit {
   private refreshTimer?: ReturnType<typeof setTimeout>;
   projectsError = signal('');
   devs = signal<DevSummary[]>([]);
+
+  // ── PR du développeur IA (relais) pas encore en service — superutilisateur seul ──
+  /** Toutes ont passé les tests avant d'être ouvertes (I6, clé `prs` de l'orchestrateur). */
+  relaisPrs = signal<RelaisPr[]>([]);
+  relaisByApp = computed(() => relaisPrsByApp(this.relaisPrs()));
+  relaisAFusionner = computed(() => this.relaisPrs().filter(p => p.etat === 'a_fusionner').length);
+  relaisADeployer = computed(() => this.relaisPrs().filter(p => p.etat === 'a_deployer').length);
+  readonly relaisPrLabel = relaisPrLabel;
+
+  /** Lecture silencieuse : sans relais (ou moteur sans la route), la liste reste simplement vide. */
+  loadRelaisPrs(): void {
+    if (!this.self()?.is_superuser) { this.relaisPrs.set([]); return; }
+    this.engine.relais().subscribe({
+      next: raw => this.relaisPrs.set(toRelaisState(raw).orchestrator?.prs ?? []),
+      error: () => this.relaisPrs.set([]),
+    });
+  }
 
   /** `?as=` actif : lecture seule, pas de création au nom d'un autre. */
   viewingOther = computed(() => !!this.shown()?.viewed_as && this.shown()?.viewed_as !== this.self()?.uid);
@@ -133,6 +151,7 @@ export class MesProjetsComponent implements OnInit {
   private ready(): void {
     if (this.self()?.is_superuser) {
       this.engine.devs().subscribe({ next: r => this.devs.set(r.devs ?? []), error: () => this.devs.set([]) });
+      this.loadRelaisPrs();
     }
     this.route.queryParamMap
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -182,6 +201,7 @@ export class MesProjetsComponent implements OnInit {
   refresh(): void {
     if (this.refreshing()) return;
     this.loadProjects(this.currentAs(), true);
+    this.loadRelaisPrs();
     clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => this.loadProjects(this.currentAs(), false), 4000);
   }

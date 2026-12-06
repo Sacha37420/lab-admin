@@ -30,7 +30,9 @@ export type EngineErrorCode =
   // adresse d'essai (chantier essai-dev, I2)
   | 'no_workspace'
   // nuits (chantier automatisation-ui, I5 v2)
-  | 'paused' | 'auto_unavailable' | 'demande_en_cours';
+  | 'paused' | 'auto_unavailable' | 'demande_en_cours'
+  // campagne du relais (chantier relais-campagne, I1 v1)
+  | 'conflict';
 
 /**
  * Erreur normalisée. `code` vaut un `EngineErrorCode`, ou l'un des deux codes
@@ -1112,6 +1114,37 @@ export interface OrchestratorItem { id: string; source: OrchestratorSource | str
 export interface OrchestratorCurrent {
   id: string; app: string; titre: string; etape: OrchestratorStep | string; depuis: string; pr_url: string | null;
 }
+/**
+ * I6, clé `prs` : PR du relais pas encore en service. Toutes ont passé les tests backend (et
+ * l'essai quand il existe) avant d'être ouvertes. `a_fusionner` : attend ta fusion ;
+ * `suivi_deploiement` : fusionnée, le déploiement automatique est en cours ; `a_deployer` :
+ * fusionnée, déploiement automatique coupé — bouton « Déployer ».
+ */
+export type RelaisPrEtat = 'a_fusionner' | 'suivi_deploiement' | 'a_deployer';
+export interface RelaisPr {
+  app: string; titre: string; numero: number; pr_url: string;
+  ouverte_le: string; fusionnee_le: string | null; etat: RelaisPrEtat;
+}
+/** Libellé court et ton d'une PR du relais, pour la liste des projets. */
+export function relaisPrLabel(etat: RelaisPrEtat): { label: string; tone: 'warn' | 'ok' | '' ; title: string } {
+  switch (etat) {
+    case 'a_fusionner': return { label: 'à fusionner', tone: 'warn', title: 'Tests passés ; attend ta fusion (merge commit) sur GitHub' };
+    case 'a_deployer': return { label: 'à déployer', tone: 'warn', title: 'Fusionnée ; déploiement automatique coupé : bouton « Déployer »' };
+    default: return { label: 'déploiement en cours', tone: '', title: 'Fusionnée ; le relais suit la mise en service automatique' };
+  }
+}
+
+/** Les PR du relais rangées par app, dans l'ordre d'ouverture. */
+export function relaisPrsByApp(prs: readonly RelaisPr[]): Map<string, RelaisPr[]> {
+  const m = new Map<string, RelaisPr[]>();
+  for (const p of [...prs].sort((x, y) => x.ouverte_le.localeCompare(y.ouverte_le))) {
+    const l = m.get(p.app) ?? [];
+    l.push(p);
+    m.set(p.app, l);
+  }
+  return m;
+}
+
 export interface OrchestratorFailure { id: string; app: string; titre: string; etape: string; raison: string; at: string; }
 /** I6 : le fichier `etat.json`, relayé TEL QUEL par le moteur (qui ne l'interprète pas). */
 export interface OrchestratorState {
@@ -1122,9 +1155,26 @@ export interface OrchestratorState {
   file: OrchestratorItem[];
   en_cours: OrchestratorCurrent | null;
   dernier_echec: OrchestratorFailure | null;
+  /** Absent d'un orchestrateur antérieur : liste vide. */
+  prs: RelaisPr[];
   faits_aujourdhui: number;
   limite_jour: number;
 }
+
+// ── Campagne du relais (chantier « relais-campagne », contrat v1, I1) ─────────
+// Formes et lecture de l'état (I2) : `campagne.ts`.
+
+/** `spec` d'I1 : les cinq clés, toutes chaînes. */
+export interface CampaignSpec {
+  spec_id: string; fingerprint: string; title: string; cahier_des_charges_md: string; lots_md: string;
+}
+/** Corps de `POST /relais/campaign` (I1). */
+export interface CampaignBody { app: string; budget: number; spec: CampaignSpec | null; }
+/** `202` de `POST /relais/campaign`. */
+export interface CampaignStarted { app: string; budget: number; requested_at: string; spec: boolean; }
+export type CampaignStopMode = 'annuler' | 'terminer';
+/** `200` de `POST /relais/campaign/stop` ; `removed_request` : la campagne n'était que demandée. */
+export interface CampaignStopped { app: string; mode: CampaignStopMode; requested_at: string; removed_request: boolean; }
 
 /** `GET /relais` (I2), après `toRelaisState()`. */
 export interface RelaisState {
@@ -1159,6 +1209,13 @@ export function toOrchestrator(raw: unknown): OrchestratorState | null {
     : null;
   const cur = raw['en_cours'];
   const fail = raw['dernier_echec'];
+  const ETATS: readonly string[] = ['a_fusionner', 'suivi_deploiement', 'a_deployer'];
+  const pr = (v: unknown): RelaisPr | null => isObj(v) && typeof v['app'] === 'string' && v['app'] !== ''
+      && typeof v['numero'] === 'number' && typeof v['pr_url'] === 'string' && v['pr_url'].startsWith('https://github.com/')
+      && typeof v['etat'] === 'string' && ETATS.includes(v['etat'])
+    ? { app: v['app'], titre: text(v['titre']), numero: v['numero'], pr_url: v['pr_url'],
+        ouverte_le: text(v['ouverte_le']), fusionnee_le: strOrNull(v['fusionnee_le']), etat: v['etat'] as RelaisPrEtat }
+    : null;
   return {
     version: typeof raw['version'] === 'number' ? raw['version'] : 0,
     updated_at: text(raw['updated_at']),
@@ -1173,6 +1230,7 @@ export function toOrchestrator(raw: unknown): OrchestratorState | null {
       id: text(fail['id']), app: text(fail['app']), titre: text(fail['titre']), etape: text(fail['etape']),
       raison: text(fail['raison']), at: text(fail['at']),
     } : null,
+    prs: Array.isArray(raw['prs']) ? raw['prs'].map(pr).filter((p): p is RelaisPr => p !== null) : [],
     faits_aujourdhui: count(raw['faits_aujourdhui']),
     limite_jour: count(raw['limite_jour']),
   };
@@ -1604,6 +1662,11 @@ export class EngineClient {
   }
   relaisResume(): Observable<{ suspended: null }> { return this.call('POST', '/relais/resume'); }
   relaisObserve(): Observable<RelaisObserve> { return this.call('POST', '/relais/observe'); }
+  /** Campagne (relais-campagne, I1) : corps à construire par `campaignBody()` (`campagne.ts`). */
+  relaisCampaign(body: CampaignBody): Observable<CampaignStarted> { return this.call('POST', '/relais/campaign', body); }
+  relaisCampaignStop(mode: CampaignStopMode): Observable<CampaignStopped> {
+    return this.call('POST', '/relais/campaign/stop', { mode });
+  }
 
   // Nuits (chantier « automatisation-ui », I5) — superutilisateur seulement ; c'est le moteur qui refuse.
   /** Type de retour `unknown` à dessein : passer par `toAutoState()`. */
