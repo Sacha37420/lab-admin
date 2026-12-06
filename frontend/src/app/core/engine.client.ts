@@ -30,7 +30,9 @@ export type EngineErrorCode =
   // adresse d'essai (chantier essai-dev, I2)
   | 'no_workspace'
   // nuits (chantier automatisation-ui, I5 v2)
-  | 'paused' | 'auto_unavailable' | 'demande_en_cours';
+  | 'paused' | 'auto_unavailable' | 'demande_en_cours'
+  // campagne du relais (chantier relais-campagne, I1 v1)
+  | 'conflict';
 
 /**
  * Erreur normalisée. `code` vaut un `EngineErrorCode`, ou l'un des deux codes
@@ -1126,6 +1128,21 @@ export interface OrchestratorState {
   limite_jour: number;
 }
 
+// ── Campagne du relais (chantier « relais-campagne », contrat v1, I1) ─────────
+// Formes et lecture de l'état (I2) : `campagne.ts`.
+
+/** `spec` d'I1 : les cinq clés, toutes chaînes. */
+export interface CampaignSpec {
+  spec_id: string; fingerprint: string; title: string; cahier_des_charges_md: string; lots_md: string;
+}
+/** Corps de `POST /relais/campaign` (I1). */
+export interface CampaignBody { app: string; budget: number; spec: CampaignSpec | null; }
+/** `202` de `POST /relais/campaign`. */
+export interface CampaignStarted { app: string; budget: number; requested_at: string; spec: boolean; }
+export type CampaignStopMode = 'annuler' | 'terminer';
+/** `200` de `POST /relais/campaign/stop` ; `removed_request` : la campagne n'était que demandée. */
+export interface CampaignStopped { app: string; mode: CampaignStopMode; requested_at: string; removed_request: boolean; }
+
 /** `GET /relais` (I2), après `toRelaisState()`. */
 export interface RelaisState {
   suspended: RelaisSuspension | null;
@@ -1604,6 +1621,11 @@ export class EngineClient {
   }
   relaisResume(): Observable<{ suspended: null }> { return this.call('POST', '/relais/resume'); }
   relaisObserve(): Observable<RelaisObserve> { return this.call('POST', '/relais/observe'); }
+  /** Campagne (relais-campagne, I1) : corps à construire par `campaignBody()` (`campagne.ts`). */
+  relaisCampaign(body: CampaignBody): Observable<CampaignStarted> { return this.call('POST', '/relais/campaign', body); }
+  relaisCampaignStop(mode: CampaignStopMode): Observable<CampaignStopped> {
+    return this.call('POST', '/relais/campaign/stop', { mode });
+  }
 
   // Nuits (chantier « automatisation-ui », I5) — superutilisateur seulement ; c'est le moteur qui refuse.
   /** Type de retour `unknown` à dessein : passer par `toAutoState()`. */
