@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { Observable, Subject, firstValueFrom, of, throwError } from 'rxjs';
 import {
   EngineClient, EngineRequest, Project, DevSummary, RELAIS_REASON_MAX, toEngineError, toOrchestrator, toRelaisState,
+  relaisPrLabel, relaisPrsByApp,
 } from './engine.client';
 import {
   delegableProjects, delegateChoices, isObserveUrl, isPrUrl, modeLabel, sourceLabel, staleMinutes, stepLabel, whileVisible,
@@ -125,7 +126,7 @@ test('relais : état — orchestrateur null, objet complet, suspension non nulle
   assert.deepEqual(on.suspended, { by: 'sacha', at: '2026-12-05T22:10:00Z', reason: 'pause' });
   assert.equal(on.workspace.app, 'carto-lab');
   assert.equal(on.state_age_s, 12);
-  assert.deepEqual(on.orchestrator, ETAT);
+  assert.deepEqual(on.orchestrator, { ...ETAT, prs: [] }, 'etat.json sans prs : liste vide');
 });
 
 test('relais : un état d\'orchestrateur mal formé reste lisible, jamais « arrêté »', () => {
@@ -197,4 +198,25 @@ test('relais : rafraîchissement seulement quand la page est visible', async () 
   await wait(50);
   assert.equal(calls, whileShown + 1);    // page quittée : plus rien
   assert.deepEqual(seen, Array.from({ length: calls }, (_, i) => i + 1));
+});
+
+test('relais : PR pas encore en service (clé prs) — lecture prudente, rangement par app, libellés', () => {
+  const ok = { app: 'code-route', titre: 'Filtre', numero: 12, pr_url: 'https://github.com/Sacha37420/code-route/pull/12',
+    ouverte_le: '2026-12-06T10:00:00Z', fusionnee_le: null, etat: 'a_fusionner' };
+  const o = toOrchestrator({ mode: 'actif', prs: [
+    ok,
+    { ...ok, numero: 9, ouverte_le: '2026-12-05T10:00:00Z', fusionnee_le: '2026-12-05T12:00:00Z', etat: 'a_deployer' },
+    { ...ok, app: 'carto-lab', numero: 3, etat: 'suivi_deploiement' },
+    { ...ok, numero: 13, pr_url: 'https://evil.example/pull/13' },     // lien hors GitHub : écarté
+    { ...ok, numero: 14, etat: 'inconnu' },                            // état inconnu : écarté
+    { ...ok, numero: '15' }, 'x', null,                                // formes invalides : écartées
+  ] });
+  assert.deepEqual(o?.prs.map(p => p.numero), [12, 9, 3]);
+  assert.deepEqual(toOrchestrator({ mode: 'actif' })?.prs, [], 'orchestrateur antérieur : liste vide');
+  const m = relaisPrsByApp(o!.prs);
+  assert.deepEqual([...m.keys()].sort(), ['carto-lab', 'code-route']);
+  assert.deepEqual(m.get('code-route')!.map(p => p.numero), [9, 12], 'ordre d\'ouverture');
+  assert.equal(relaisPrLabel('a_fusionner').label, 'à fusionner');
+  assert.equal(relaisPrLabel('a_deployer').label, 'à déployer');
+  assert.equal(relaisPrLabel('suivi_deploiement').tone, '');
 });
