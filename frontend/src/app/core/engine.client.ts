@@ -28,7 +28,9 @@ export type EngineErrorCode =
   // lecture d'une variable d'environnement gérée par le lab
   | 'managed_key'
   // adresse d'essai (chantier essai-dev, I2)
-  | 'no_workspace';
+  | 'no_workspace'
+  // nuits (chantier automatisation-ui, I5 v2)
+  | 'paused' | 'auto_unavailable' | 'demande_en_cours';
 
 /**
  * Erreur normalisée. `code` vaut un `EngineErrorCode`, ou l'un des deux codes
@@ -56,6 +58,8 @@ export interface EngineError {
   /** `workspace_limit`. */
   open: number | null;
   max: number | null;
+  /** `invalid` : le champ refusé (`field`, I5 du chantier automatisation-ui), `null` sinon. */
+  field: string | null;
 }
 
 function str(v: unknown): string | null {
@@ -82,6 +86,7 @@ export function toEngineError(err: unknown): EngineError {
     service: str(body['service']),
     open: num(body['open']),
     max: num(body['max']),
+    field: str(body['field']),
   };
   if (code) {
     return { ...base, code: code as EngineErrorCode, detail: str(body['detail']) ?? `Erreur du moteur (${code}).` };
@@ -1186,6 +1191,249 @@ export function toRelaisState(raw: unknown): RelaisState {
   };
 }
 
+// ── Tâches planifiées (« nuits ») et relais (chantier automatisation-ui, contrat v3, I5, I7, I10) ───────────────────────
+//
+// Routes superutilisateur seul : `GET /auto`, `GET /auto/passages/<id>/journal`, pause,
+// calendrier, exclusions, rotation, jetons (écriture seule) et demandes. Les formes ci-dessous
+// recopient I5 (et I2 pour `passages`, `reglages`, `journal`). Les lectures passent par
+// `toAutoState()` / `toAutoReglages()` / `toAutoJournal()` : un champ manquant ou mal formé
+// donne une valeur vide, jamais une exception dans la page.
+
+/** Statuts vus dans `etat.json` (I2) — une valeur inconnue est gardée telle quelle. */
+export type AutoStatut = 'en_cours' | 'fini' | 'refuse' | 'echec' | 'limite' | 'auth' | 'manque';
+
+/** Un passage de nuit (I2 `etat --json`). */
+export interface AutoPassage {
+  tache: string; date: string; phase: string; statut: AutoStatut | string; session_id: string;
+  debut: string; fin: string; pr: string[];
+  /** v3 (I8) : issues ouvertes (dépôt racine) ; `[]` pour un ancien passage. */
+  issues: string[];
+  detail: string;
+  /** Identifiant `AAAA-MM-JJ-<tache>[-essai]`, celui du journal. */
+  passage: string;
+}
+
+export interface AutoPause { by: string; at: string; reason: string; }
+
+/** Une ligne du calendrier (I2) : `tache` et `cibles` nulles ensemble ⇒ pas de passage ce jour. */
+export interface AutoJour { jour: number; tache: string | null; cibles: string | null; }
+
+export interface AutoRotation { tache: string; n: number; position: number; total: number; prochaines: string[]; }
+
+/** I10 : planification posée par `auto.sh planifier` ; `null` ⇒ pas encore installée. */
+export interface AutoPlanification {
+  lancer: string; rattraper: string; fin: string; fin_rattrapage: string;
+  duree_manuelle_min: number | null; unite_demande: boolean | null; at: string;
+}
+/** I10 : réglages du relais (`relais.conf`, sans la surcharge éventuelle de l'unité). */
+export interface AutoRelaisReglages {
+  plage: string; limite_jour: number | null; session_min: number | null; scrutation_s: number | null;
+  essai: boolean | null; propose_jours: number | null; propose_couts: string[]; label_decide: string; sources: string[];
+}
+
+/** I2 `reglages --json` sans `pause` ni `pause_journal` (I5). */
+export interface AutoReglages {
+  calendrier: { source: 'depot' | 'reglage' | string; jours: AutoJour[]; taches: string[] };
+  apps: string[];
+  cibles_fixes: string[];
+  exclus: string[];
+  rotations: AutoRotation[];
+  /** v3 (I10). */
+  planification: AutoPlanification | null;
+  relais: AutoRelaisReglages;
+}
+
+export interface AutoJeton { present: boolean; depose_le: string | null; }
+export type AutoJetonCible = 'nuits' | 'relais';
+
+export type AutoDemandeType = 'lancer' | 'rattraper' | 'verifier' | 'verifier-relais';
+export interface AutoDemande {
+  id: string; type: AutoDemandeType | string; tache: string | null; by: string; at: string;
+  etat: 'en_attente' | 'en_cours' | string;
+}
+/** `A/demande-resultat.json` (I3), rendu tel quel par I5. */
+export interface AutoDemandeResultat {
+  id: string; type: AutoDemandeType | string; tache: string | null; by: string; at: string;
+  debut: string; fin: string; code: number | null; sortie: string;
+}
+
+/** `GET /auto` (I5), après `toAutoState()`. */
+export interface AutoState {
+  pause: AutoPause | null;
+  passages: AutoPassage[];
+  reglages: AutoReglages;
+  pause_journal: string[];
+  jetons: Record<AutoJetonCible, AutoJeton>;
+  demande: AutoDemande | null;
+  derniere_demande: AutoDemandeResultat | null;
+  consommateur: string;
+}
+
+/** `GET /auto/passages/<id>/journal` (I2). */
+export interface AutoJournal { passage: string; lignes: string[]; tronque: boolean; }
+
+/** Longueur maximale de la raison d'une pause (I1, I5). */
+export const AUTO_REASON_MAX = 200;
+/** Bornes de `n` du journal (I5). */
+export const AUTO_JOURNAL_MAX = 2000;
+/** Bornes de `rotation:N` (I2). */
+export const AUTO_ROTATION_MIN = 1;
+export const AUTO_ROTATION_MAX = 5;
+
+function textList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+function intOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isInteger(v) ? v : null;
+}
+
+export function toAutoPause(raw: unknown): AutoPause | null {
+  if (!isObj(raw)) return null;
+  return { by: text(raw['by']), at: text(raw['at']), reason: text(raw['reason']) };
+}
+
+export function toAutoPassage(raw: unknown): AutoPassage | null {
+  if (!isObj(raw)) return null;
+  return {
+    tache: text(raw['tache']), date: text(raw['date']), phase: text(raw['phase']), statut: text(raw['statut']),
+    session_id: text(raw['session_id']), debut: text(raw['debut']), fin: text(raw['fin']),
+    pr: strList(raw['pr']), issues: strList(raw['issues']), detail: text(raw['detail']), passage: text(raw['passage']),
+  };
+}
+
+/** Toujours sept jours, du lundi (1) au dimanche (7) : un jour absent est « pas de passage ». */
+export function toAutoJours(raw: unknown): AutoJour[] {
+  const byDay = new Map<number, AutoJour>();
+  for (const j of Array.isArray(raw) ? raw : []) {
+    if (!isObj(j)) continue;
+    const jour = intOrNull(j['jour']);
+    if (jour === null || jour < 1 || jour > 7 || byDay.has(jour)) continue;
+    const tache = strOrNull(j['tache']), cibles = strOrNull(j['cibles']);
+    byDay.set(jour, tache && cibles ? { jour, tache, cibles } : { jour, tache: null, cibles: null });
+  }
+  return [1, 2, 3, 4, 5, 6, 7].map(jour => byDay.get(jour) ?? { jour, tache: null, cibles: null });
+}
+
+function boolOrNull(v: unknown): boolean | null { return typeof v === 'boolean' ? v : null; }
+function numOrNull(v: unknown): number | null { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+
+export function toAutoPlanification(raw: unknown): AutoPlanification | null {
+  if (!isObj(raw)) return null;
+  return {
+    lancer: text(raw['lancer']), rattraper: text(raw['rattraper']), fin: text(raw['fin']),
+    fin_rattrapage: text(raw['fin_rattrapage']), duree_manuelle_min: numOrNull(raw['duree_manuelle_min']),
+    unite_demande: boolOrNull(raw['unite_demande']), at: text(raw['at']),
+  };
+}
+
+export function toAutoRelaisReglages(raw: unknown): AutoRelaisReglages {
+  const o = obj(raw);
+  return {
+    plage: text(o['plage']), limite_jour: numOrNull(o['limite_jour']), session_min: numOrNull(o['session_min']),
+    scrutation_s: numOrNull(o['scrutation_s']), essai: boolOrNull(o['essai']), propose_jours: numOrNull(o['propose_jours']),
+    propose_couts: strList(o['propose_couts']), label_decide: text(o['label_decide']), sources: strList(o['sources']),
+  };
+}
+
+export function toAutoReglages(raw: unknown): AutoReglages {
+  const o = obj(raw);
+  const cal = obj(o['calendrier']);
+  return {
+    calendrier: { source: text(cal['source']) || 'depot', jours: toAutoJours(cal['jours']), taches: strList(cal['taches']) },
+    apps: strList(o['apps']),
+    cibles_fixes: strList(o['cibles_fixes']),
+    exclus: strList(o['exclus']),
+    rotations: (Array.isArray(o['rotations']) ? o['rotations'] : []).filter(isObj).map(r => ({
+      tache: text(r['tache']), n: count(r['n']), position: count(r['position']), total: count(r['total']),
+      prochaines: strList(r['prochaines']),
+    })),
+    planification: toAutoPlanification(o['planification']),
+    relais: toAutoRelaisReglages(o['relais']),
+  };
+}
+
+function toAutoJeton(raw: unknown): AutoJeton {
+  const o = obj(raw);
+  return { present: o['present'] === true, depose_le: strOrNull(o['depose_le']) };
+}
+
+export function toAutoDemande(raw: unknown): AutoDemande | null {
+  if (!isObj(raw)) return null;
+  return {
+    id: text(raw['id']), type: text(raw['type']), tache: strOrNull(raw['tache']), by: text(raw['by']),
+    at: text(raw['at']), etat: text(raw['etat']),
+  };
+}
+
+export function toAutoDemandeResultat(raw: unknown): AutoDemandeResultat | null {
+  if (!isObj(raw)) return null;
+  return {
+    id: text(raw['id']), type: text(raw['type']), tache: strOrNull(raw['tache']), by: text(raw['by']),
+    at: text(raw['at']), debut: text(raw['debut']), fin: text(raw['fin']), code: intOrNull(raw['code']),
+    sortie: text(raw['sortie']),
+  };
+}
+
+/** `GET /auto` normalisé. */
+export function toAutoState(raw: unknown): AutoState {
+  const o = obj(raw);
+  const jetons = obj(o['jetons']);
+  return {
+    pause: toAutoPause(o['pause']),
+    passages: (Array.isArray(o['passages']) ? o['passages'] : []).map(toAutoPassage)
+      .filter((p): p is AutoPassage => p !== null),
+    reglages: toAutoReglages(o['reglages']),
+    pause_journal: textList(o['pause_journal']),
+    jetons: { nuits: toAutoJeton(jetons['nuits']), relais: toAutoJeton(jetons['relais']) },
+    demande: toAutoDemande(o['demande']),
+    derniere_demande: toAutoDemandeResultat(o['derniere_demande']),
+    consommateur: text(o['consommateur']) || 'inconnu',
+  };
+}
+
+// ── Prompts (I7, v3) ──
+
+export type AutoFamille = 'nuits' | 'relais';
+export type AutoPromptRole = 'commun' | 'tache' | 'suite' | 'correction' | 'reprise'
+  | 'relais-commun' | 'relais-source' | 'relais-correction';
+export interface AutoMarqueur { nom: string; sens: string; }
+export interface AutoPrompt {
+  nom: string; famille: AutoFamille | string; role: AutoPromptRole | string; tache: string | null;
+  source_relais: string | null; origine: 'depot' | 'reglage' | string; texte: string; texte_depot: string;
+  marqueurs: string[]; modifie_le: string | null; par: string | null;
+}
+/** `GET /auto/prompts` (et réponse de PUT/DELETE), après `toAutoPrompts()`. */
+export interface AutoPrompts { marqueurs: Record<AutoFamille, AutoMarqueur[]>; prompts: AutoPrompt[]; }
+
+/** Longueur maximale d'un prompt (I7). */
+export const AUTO_PROMPT_MAX = 60_000;
+
+function toMarqueurs(v: unknown): AutoMarqueur[] {
+  return (Array.isArray(v) ? v : []).filter(isObj).filter(m => typeof m['nom'] === 'string' && m['nom'] !== '')
+    .map(m => ({ nom: text(m['nom']), sens: text(m['sens']) }));
+}
+
+export function toAutoPrompts(raw: unknown): AutoPrompts {
+  const o = obj(raw);
+  const m = obj(o['marqueurs']);
+  return {
+    marqueurs: { nuits: toMarqueurs(m['nuits']), relais: toMarqueurs(m['relais']) },
+    prompts: (Array.isArray(o['prompts']) ? o['prompts'] : []).filter(isObj)
+      .filter(p => typeof p['nom'] === 'string' && p['nom'] !== '')
+      .map(p => ({
+        nom: text(p['nom']), famille: text(p['famille']), role: text(p['role']), tache: strOrNull(p['tache']),
+        source_relais: strOrNull(p['source_relais']), origine: text(p['origine']) || 'depot', texte: text(p['texte']),
+        texte_depot: text(p['texte_depot']), marqueurs: strList(p['marqueurs']), modifie_le: strOrNull(p['modifie_le']),
+        par: strOrNull(p['par']),
+      })),
+  };
+}
+
+export function toAutoJournal(raw: unknown): AutoJournal {
+  const o = obj(raw);
+  return { passage: text(o['passage']), lignes: textList(o['lignes']), tronque: o['tronque'] === true };
+}
+
 // ── Client ────────────────────────────────────────────────────────────────────
 
 export interface EngineRequest {
@@ -1356,6 +1604,54 @@ export class EngineClient {
   }
   relaisResume(): Observable<{ suspended: null }> { return this.call('POST', '/relais/resume'); }
   relaisObserve(): Observable<RelaisObserve> { return this.call('POST', '/relais/observe'); }
+
+  // Nuits (chantier « automatisation-ui », I5) — superutilisateur seulement ; c'est le moteur qui refuse.
+  /** Type de retour `unknown` à dessein : passer par `toAutoState()`. */
+  auto(): Observable<unknown> { return this.call('GET', '/auto'); }
+  /** `n` borné à 1..2000 (I5) ; sans `n`, le défaut du moteur (400). À passer par `toAutoJournal()`. */
+  autoJournal(passage: string, n?: number): Observable<unknown> {
+    const params = typeof n === 'number' && Number.isFinite(n)
+      ? { n: String(Math.min(AUTO_JOURNAL_MAX, Math.max(1, Math.floor(n)))) } : undefined;
+    return this.call('GET', `/auto/passages/${seg(passage)}/journal`, undefined, params);
+  }
+  /** Raison facultative (≤ 200) ; sans raison, le corps est `{}`. Déjà en pause ⇒ la pause existante. */
+  autoPause(reason?: string | null): Observable<{ pause: AutoPause }> {
+    const r = (reason ?? '').trim().slice(0, AUTO_REASON_MAX);
+    return this.call('PUT', '/auto/pause', r ? { reason: r } : {});
+  }
+  autoResume(): Observable<{ pause: null }> { return this.call('DELETE', '/auto/pause'); }
+  /** Les sept jours, tels quels. Rend les réglages (à passer par `toAutoReglages()`). */
+  autoCalendar(jours: AutoJour[]): Observable<unknown> {
+    return this.call('PUT', '/auto/calendrier', { jours: jours.map(j => ({ jour: j.jour, tache: j.tache, cibles: j.cibles })) });
+  }
+  /** Retour au calendrier du dépôt. */
+  autoCalendarReset(): Observable<unknown> { return this.call('DELETE', '/auto/calendrier'); }
+  autoExclus(apps: string[]): Observable<unknown> { return this.call('PUT', '/auto/exclus', { apps: [...apps] }); }
+  /** Place la prochaine app de la rotation de `tache`. */
+  autoRotation(tache: string, app: string): Observable<unknown> {
+    return this.call('PUT', `/auto/rotation/${seg(tache)}`, { app });
+  }
+  /**
+   * Dépôt d'un jeton Claude — ÉCRITURE SEULE : le jeton part une fois, dans le corps, et n'est
+   * gardé nulle part par ce client ; la réponse n'en contient aucun.
+   */
+  autoToken(cible: AutoJetonCible, token: string): Observable<{ cible: AutoJetonCible; present: true; depose_le: string }> {
+    return this.call('PUT', `/auto/jetons/${seg(cible)}`, { token: token.trim() });
+  }
+  /** I7 : prompts des tâches planifiées et du relais. À passer par `toAutoPrompts()`. */
+  autoPrompts(): Observable<unknown> { return this.call('GET', '/auto/prompts'); }
+  /** Texte effectif d'un prompt (tel quel) ; rend la liste (à passer par `toAutoPrompts()`). */
+  autoPromptSave(nom: string, texte: string): Observable<unknown> {
+    return this.call('PUT', `/auto/prompts/${seg(nom)}`, { texte });
+  }
+  /** Revenir au texte du dépôt. */
+  autoPromptReset(nom: string): Observable<unknown> { return this.call('DELETE', `/auto/prompts/${seg(nom)}`); }
+  /** `tache` n'est envoyée que pour `lancer`, et seulement si elle est donnée. */
+  autoRequest(type: AutoDemandeType, tache?: string | null): Observable<{ demande: AutoDemande }> {
+    const body: { type: AutoDemandeType; tache?: string } = { type };
+    if (type === 'lancer' && tache) body.tache = tache;
+    return this.call('POST', '/auto/demandes', body);
+  }
 
   // §4
   job(id: string, tail = 200): Observable<Job> {

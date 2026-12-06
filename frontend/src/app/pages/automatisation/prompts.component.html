@@ -1,0 +1,111 @@
+<section class="pj" aria-label="Prompts">
+  <div class="pj-card">
+    <h2>Prompts</h2>
+    <p class="pj-hint">Les consignes données à Claude. Chaque passage les assemble : le prompt commun, puis celui de la tâche ou de la source de l'élément. Les marqueurs <code>{{ '{{' }}…{{ '}}' }}</code> sont remplacés au moment du passage par les valeurs du passage (application, date, heure de fin…). Seuls les marqueurs de la liste de chaque famille sont admis.</p>
+  </div>
+
+  @if (!loaded()) {
+    <div class="pj-state">Chargement…</div>
+  } @else if (loadError() && !data()) {
+    <div class="pj-card">
+      <p class="pj-error" role="alert">{{ loadError() }}</p>
+      <div><button type="button" class="btn-secondary" (click)="load()">Réessayer</button></div>
+    </div>
+  } @else if (data(); as d) {
+    @if (!d.prompts.length) {
+      <p class="pj-state">Aucun prompt.</p>
+    } @else {
+      <div class="au-prompts">
+        <nav class="pj-card au-prompt-list" aria-label="Liste des prompts">
+          @for (g of groups(); track g.famille) {
+            <h3>{{ g.label }}</h3>
+            <ul class="au-plain">
+              @for (p of g.prompts; track p.nom) {
+                <li>
+                  <button type="button" class="au-prompt-btn" #pb [attr.aria-current]="selected() === p.nom ? 'true' : null"
+                          (click)="select(p.nom, pb)" [attr.data-testid]="'prompt-' + p.nom">
+                    <span class="au-prompt-name">{{ p.nom }}</span>
+                    <span class="au-prompt-role">{{ roleLabel(p) }}</span>
+                    @if (p.origine === 'reglage') { <span class="pj-badge pj-warn">modifié</span> }
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </nav>
+
+        @if (prompt(); as p) {
+          <div class="pj-card au-prompt-edit" data-testid="prompt-edit">
+            <div class="pj-row au-card-head">
+              <h2>{{ p.nom }}</h2>
+              <span class="pj-badge" [class.pj-warn]="p.origine === 'reglage'">
+                {{ p.origine === 'reglage' ? 'modifié' : 'texte du dépôt' }}
+              </span>
+            </div>
+            <p class="pj-hint">{{ familleLabel(p.famille) }} — {{ roleLabel(p) }}.
+              @if (p.origine === 'reglage') {
+                Modifié@if (p.modifie_le) { le {{ p.modifie_le | date: dateFormat }}}@if (p.par) { par {{ p.par }}}.
+              } @else {
+                Texte de <code>automatisation/prompts/{{ p.nom }}</code>.
+              }
+            </p>
+
+            <h3>Marqueurs de cette famille</h3>
+            @if (familyMarkers().length) {
+              <dl class="pj-dl au-markers">
+                @for (m of familyMarkers(); track m.nom) {
+                  <dt><code class="au-mark" [class.au-mark-used]="text().includes('{{' + m.nom + '}}')">{{ '{{' + m.nom + '}}' }}</code></dt>
+                  <dd>{{ m.sens }}</dd>
+                }
+              </dl>
+            } @else {
+              <p class="pj-hint">Aucun marqueur déclaré.</p>
+            }
+
+            <label class="pj-fld">
+              <span>Texte</span>
+              <textarea class="au-textarea" #ta [value]="text()" (input)="edit(ta.value)" spellcheck="false"
+                        [attr.maxlength]="max" data-testid="prompt-texte"></textarea>
+            </label>
+            <p class="pj-hint">{{ text().length }} / {{ max }} caractères.</p>
+            @if (problems().length) { <ul class="pj-reasons">@for (x of problems(); track x) { <li>{{ x }}</li> }</ul> }
+
+            <div class="pj-row au-actions">
+              <button type="button" class="btn-primary" (click)="save()" [disabled]="busy() || !dirty() || problems().length > 0" data-testid="prompt-save">
+                {{ busy() ? 'Enregistrement…' : 'Enregistrer' }}
+              </button>
+              @if (draft() !== null) {
+                <button type="button" class="btn-secondary" (click)="cancel()" [disabled]="busy()">Annuler les modifications</button>
+              }
+              @if (p.origine === 'reglage') {
+                <button type="button" class="pj-danger" #rst (click)="askReset(rst)" [disabled]="busy()" data-testid="prompt-depot">Revenir au texte du dépôt</button>
+              }
+            </div>
+            @if (message()) { <p class="pj-success" role="status">{{ message() }}</p> }
+            @if (error()) { <p class="pj-error" role="alert">{{ error() }}</p> }
+
+            <details class="au-details">
+              <summary>Texte avec les marqueurs en évidence</summary>
+              <pre class="pj-pre au-wrap">@for (part of parts(); track $index) {@if (part.marqueur) {<mark class="au-mark" [class.au-mark-bad]="!isKnown(part.marqueur)" [attr.title]="markerSense(part.marqueur)">{{ part.text }}</mark>} @else {{{ part.text }}}}</pre>
+            </details>
+
+            <details class="au-details">
+              <summary>Aperçu pour une application (indicatif)</summary>
+              <label class="pj-fld au-narrow">
+                <span>Application</span>
+                <select #pa (change)="previewApp.set(pa.value)" data-testid="prompt-app">
+                  @for (a of apps(); track a) { <option [value]="a" [selected]="app() === a">{{ a }}</option> }
+                  @empty { <option value="mon-app" selected>mon-app</option> }
+                </select>
+              </label>
+              <p class="pj-hint">Valeurs d'exemple (date du jour, heure de fin réglée…) ; le dépôt GitHub est montré « &lt;propriétaire&gt;/&lt;app&gt; ».</p>
+              <pre class="pj-pre au-wrap" data-testid="prompt-apercu">{{ preview() }}</pre>
+            </details>
+          </div>
+        }
+      </div>
+    }
+  }
+
+  <app-confirm />
+</section>
