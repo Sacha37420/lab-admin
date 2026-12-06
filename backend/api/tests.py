@@ -632,3 +632,22 @@ class TokenWithoutExpTests(TestCase):
                           'azp': 'lab-admin', 'email': 'sacha@ssolab.local'}, _RSA, algorithm='RS256')
         self.assertEqual(APIClient().get('/api/tools/', HTTP_AUTHORIZATION=f'Bearer {tok}').status_code, 403)
         self.assertEqual(APIClient().get('/api/tools/', HTTP_AUTHORIZATION=f"Bearer {token('sacha', ['admins'])}").status_code, 200)
+
+
+@override_settings(KEYCLOAK_REQUIRED_GROUPS='admins,developers', KEYCLOAK_CLIENT_ID='lab-admin')
+class UnknownSigningKeyTests(TestCase):
+    """Un `kid` absent du JWKS (ou un JWKS injoignable) lève PyJWKClientError,
+    qui n'hérite pas d'InvalidTokenError : un refus, jamais une erreur 500."""
+
+    def setUp(self) -> None:
+        class _NoKey:
+            def get_signing_key_from_jwt(self, tok):
+                raise jwt.PyJWKClientError('Unable to find a signing key')
+        patcher = mock.patch.object(KeycloakJWTAuthentication, '_get_jwks_client',
+                                    classmethod(lambda cls: _NoKey()))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_unknown_signing_key_is_refused_not_500(self):
+        resp = APIClient().get('/api/tools/', HTTP_AUTHORIZATION=f"Bearer {token('sacha', ['admins'])}")
+        self.assertEqual(resp.status_code, 403)

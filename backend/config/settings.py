@@ -83,9 +83,9 @@ REST_FRAMEWORK = {
     # Permission par défaut FERMÉE (contrat multi-dev v4, I6) : lab-admin admet
     # désormais deux groupes à sa porte (`admins`, `developers`), mais tout ce
     # qui existait avant reste réservé à `admins`. Une vue qui ne déclare rien
-    # est donc une vue d'admin. Depuis le contrat v5 lab-admin n'a PLUS aucune
-    # vue ouverte aux non-admins : l'interface des développeurs (Accueil, Services, Projets)
-    # appelle directement l'API web du moteur (/mcp/api/…), pas ce backend.
+    # est donc une vue d'admin. L'interface des développeurs (Accueil, Services, Projets)
+    # appelle directement l'API web du moteur (/mcp/api/…), pas ce backend ; seule
+    # exception : /api/spec-links/<app>/ (IsLabMember, inventaire MEMBER_ROUTES des tests).
     # Ne jamais remettre IsAuthenticated ici : POST /api/lab-users/ (création de
     # comptes via le compte de service manage-users) s'ouvrirait à tout membre
     # de `developers`.
