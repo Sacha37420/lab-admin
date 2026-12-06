@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { BehaviorSubject, Subscription, catchError, map, of } from 'rxjs';
 import { EngineService } from '../../core/engine.service';
@@ -14,7 +14,8 @@ import { ConfirmDialogComponent } from '../../shared/confirm-dialog/confirm-dial
 type StateResult = { ok: true; state: RelaisState } | { ok: false; error: EngineError };
 
 /**
- * Page « Relais » (`/relais`, chantier « relais », contrat v1, I10) : délégations de projets au
+ * Page « Relais » (onglet de `/automatisation` depuis le chantier automatisation-ui ; `/relais` y
+ * redirige — chantier « relais », contrat v1, I10) : délégations de projets au
  * relais (et à tout développeur), état de l'orchestrateur, observation de l'espace du relais,
  * arrêt immédiat et reprise.
  *
@@ -35,6 +36,8 @@ type StateResult = { ok: true; state: RelaisState } | { ok: false; error: Engine
 export class RelaisComponent implements OnInit, OnDestroy {
   private engine = inject(EngineService);
   @ViewChild(ConfirmDialogComponent) private confirmDialog?: ConfirmDialogComponent;
+  /** Dans l'onglet « Relais » de `/automatisation` : pas d'en-tête de page (chantier automatisation-ui). */
+  @Input() embedded = false;
 
   readonly dateFormat = DATE_FORMAT;
   readonly reasonMax = RELAIS_REASON_MAX;

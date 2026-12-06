@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { adminGuard, labGuard } from './core/auth.guard';
+import { RELAIS_REDIRECT } from './core/auto.view';
 
 export const routes: Routes = [
   // ── Les trois pages de tout le monde (admins et developers) ─────────────────
@@ -78,14 +79,17 @@ export const routes: Routes = [
     canActivate: [adminGuard],
   },
   {
-    // Chantier « relais » (I10) : la garde est `adminGuard` ; les routes du moteur
-    // (délégations, état, arrêt) ne répondent qu'au SUPERUTILISATEUR, et la page
-    // affiche leur refus (`detail`) aux autres admins.
-    path: 'relais',
+    // Chantier « automatisation-ui » (I6 v3) : onglets « Tâches planifiées », « Développeur IA » et
+    // « Prompts » (`?onglet=planifiees|relais|prompts`, `nuits` = alias). Gardes
+    // `labGuard` + `adminGuard` ; les routes du moteur (`/auto…`, délégations, relais) ne
+    // répondent qu'au SUPERUTILISATEUR, et la page affiche leur refus aux autres admins.
+    path: 'automatisation',
     loadComponent: () =>
-      import('./pages/relais/relais.component').then(m => m.RelaisComponent),
-    canActivate: [adminGuard],
+      import('./pages/automatisation/automatisation.component').then(m => m.AutomatisationComponent),
+    canActivate: [labGuard, adminGuard],
   },
+  // L'ancienne page « Relais » (chantier « relais », I10) est l'onglet « Relais » d'Automatisation.
+  { path: 'relais', pathMatch: 'full', redirectTo: RELAIS_REDIRECT },
   {
     path: 'forbidden',
     loadComponent: () =>

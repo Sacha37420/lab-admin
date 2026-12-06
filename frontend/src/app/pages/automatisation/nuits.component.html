@@ -1,0 +1,332 @@
+<section class="pj" aria-label="Tâches planifiées">
+
+  @if (!store.loaded()) {
+    <div class="pj-state">Chargement…</div>
+  } @else if (store.error() && !state()) {
+    <div class="pj-card">
+      <p class="pj-error" role="alert">{{ store.error() }}</p>
+      <div><button type="button" class="btn-secondary" (click)="store.refresh()">Réessayer</button></div>
+    </div>
+  } @else if (state(); as s) {
+    @if (store.error(); as e) { <p class="pj-warn-text" role="alert">Dernière relecture en échec : {{ e }}</p> }
+
+    <!-- ── État et demandes ───────────────────────────────────────────── -->
+    <div class="pj-card" data-testid="nuits-etat">
+      <div class="pj-row au-card-head">
+        <h2>État</h2>
+        <button type="button" class="btn-secondary" (click)="store.refresh()">Actualiser</button>
+      </div>
+      <dl class="pj-dl">
+        <dt>Tâches planifiées</dt>
+        <dd>
+          @if (s.pause; as p) {
+            <span class="pj-badge pj-warn">en pause</span>
+            <span class="au-inline">par {{ p.by || '—' }}@if (p.at) { le {{ p.at | date: dateFormat }}}</span>
+          } @else {
+            <span class="pj-badge pj-ok">actives</span>
+            @if (s.reglages.planification; as pl) {
+              <span class="au-inline">{{ cronLabel(pl.lancer) }}, rattrapage {{ cronLabel(pl.rattraper) }}</span>
+            } @else {
+              <span class="au-inline">non planifiées : <code>auto.sh planifier</code> n'a pas encore été lancé sur l'hôte</span>
+            }
+          }
+        </dd>
+        <dt>Jeton Claude</dt>
+        <dd>
+          @if (s.jetons.nuits.present) {
+            <span class="pj-badge pj-ok">déposé</span>
+            @if (s.jetons.nuits.depose_le) { <span class="au-inline">le {{ s.jetons.nuits.depose_le | date: dateFormat }}</span> }
+          } @else {
+            <span class="pj-badge pj-ko">absent</span>
+          }
+        </dd>
+        <dt>Calendrier</dt>
+        <dd>{{ s.reglages.calendrier.source === 'reglage' ? 'réglé ici' : 'celui du dépôt' }}</dd>
+      </dl>
+
+      <app-auto-demande />
+
+      <h3>Lancer maintenant</h3>
+      <p class="pj-hint">Un passage lancé d'ici dure {{ minutesLabel(s.reglages.planification?.duree_manuelle_min ?? 300) }} au plus. Il n'ouvre que des PR testées ; rien n'est déployé.</p>
+      @if (s.pause) { <p class="pj-warn-text">Les tâches planifiées sont en pause : lancer et rattraper sont refusés tant qu'elles ne sont pas reprises.</p> }
+      @if (s.demande) { <p class="pj-hint">Une demande est déjà en attente ou en cours.</p> }
+      <div class="pj-row au-actions">
+        <button type="button" class="btn-primary" #today [disabled]="requestBusy() || pending() || !!s.pause"
+                (click)="askLaunch(today, null)" data-testid="nuits-lancer">Lancer la tâche du jour</button>
+        <button type="button" class="btn-secondary" [disabled]="requestBusy() || pending() || !!s.pause"
+                (click)="ask('rattraper')" data-testid="nuits-rattraper">Rattraper</button>
+        <button type="button" class="btn-secondary" [disabled]="requestBusy() || pending()"
+                (click)="ask('verifier')" data-testid="nuits-verifier">Vérifier</button>
+      </div>
+      <div class="pj-row au-actions au-launch">
+        <label class="pj-fld">
+          <span>Autre tâche</span>
+          <select #lt (change)="launchTache.set(lt.value)" data-testid="nuits-tache">
+            <option value="" [selected]="!launchTache()">— choisir —</option>
+            @for (t of s.reglages.calendrier.taches; track t) {
+              <option [value]="t" [selected]="launchTache() === t">{{ t }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="btn-secondary" #other [disabled]="requestBusy() || pending() || !!s.pause || !launchTache()"
+                (click)="askLaunch(other, launchTache())" data-testid="nuits-lancer-tache">
+          Lancer la tâche {{ launchTache() ? '« ' + launchTache() + ' »' : '…' }}
+        </button>
+      </div>
+      @if (requestMessage()) { <p class="pj-success" role="status">{{ requestMessage() }}</p> }
+      @if (requestError()) { <p class="pj-error" role="alert">{{ requestError() }}</p> }
+
+      <div class="au-sep">
+        <app-auto-jeton cible="nuits" title="Jeton Claude des tâches planifiées" />
+      </div>
+    </div>
+
+    <!-- ── Pause ──────────────────────────────────────────────────────── -->
+    <div class="pj-card" [class.au-paused]="!!s.pause" data-testid="nuits-pause">
+      <h2>Pause</h2>
+      @if (s.pause; as p) {
+        <p>Tâches planifiées en pause depuis le {{ p.at | date: dateFormat }}, par {{ p.by || '—' }}.</p>
+        @if (p.reason) { <p class="pj-hint">Raison : {{ p.reason }}</p> }
+        <p class="pj-hint">Le cron ne lance rien tant que la pause dure. Un passage déjà en cours n'est pas interrompu.</p>
+        <div class="pj-row">
+          <button type="button" class="btn-primary" (click)="resume()" [disabled]="pauseBusy()" data-testid="nuits-reprendre">
+            {{ pauseBusy() ? 'Reprise…' : 'Reprendre les tâches planifiées' }}
+          </button>
+        </div>
+      } @else {
+        <p class="pj-hint">Suspend les passages lancés par le cron sans rien perdre ; un passage déjà en cours continue.</p>
+        <label class="pj-fld">
+          <span>Raison (facultative)</span>
+          <input type="text" #reason [value]="pauseReason()" (input)="setReason(reason.value)" [attr.maxlength]="reasonMax" autocomplete="off">
+        </label>
+        <div class="pj-row">
+          <button type="button" class="btn-secondary" (click)="pause()" [disabled]="pauseBusy()" data-testid="nuits-pause-btn">
+            {{ pauseBusy() ? 'Mise en pause…' : 'Mettre en pause' }}
+          </button>
+        </div>
+      }
+      @if (pauseError()) { <p class="pj-error" role="alert">{{ pauseError() }}</p> }
+      @if (s.pause_journal.length) {
+        <details class="au-details">
+          <summary>Passages sautés pendant une pause ({{ s.pause_journal.length }})</summary>
+          <pre class="pj-pre">{{ s.pause_journal.join('\n') }}</pre>
+        </details>
+      }
+    </div>
+
+    <!-- ── Historique ─────────────────────────────────────────────────── -->
+    <div class="pj-card" data-testid="nuits-passages">
+      <h2>Derniers passages</h2>
+      @if (s.passages.length) {
+        <ul class="pj-list">
+          @for (p of s.passages; track p.passage || $index) {
+            <li class="au-passage">
+              <div class="pj-item-main">
+                <span class="pj-item-name">{{ p.date }} — {{ p.tache }}</span>
+                <span class="pj-meta">
+                  <span class="pj-badge" [class]="toneClass(statutLabel(p.statut).tone)">{{ statutLabel(p.statut).label }}</span>
+                  @if (p.phase) { <span>phase : {{ p.phase }}</span> }
+                  @if (p.debut) { <span>de {{ p.debut | date: dateFormat }}</span> }
+                  @if (p.fin) { <span>à {{ p.fin | date: dateFormat }}</span> }
+                </span>
+                @if (p.detail) { <span class="au-break">{{ p.detail }}</span> }
+                @if (p.issues.length) {
+                  <span class="pj-row">
+                    <span class="pj-hint">Issue(s) :</span>
+                    @for (u of p.issues; track u) {
+                      @if (isPrUrl(u)) {
+                        <a class="au-link" [href]="u" target="_blank" rel="noopener noreferrer">{{ u.replace('https://github.com/', '') }}</a>
+                      } @else {
+                        <span class="pj-hint au-break">{{ u }}</span>
+                      }
+                    }
+                  </span>
+                }
+                @if (p.pr.length) {
+                  <span class="pj-row">
+                    @for (u of p.pr; track u) {
+                      @if (isPrUrl(u)) {
+                        <a class="au-link" [href]="u" target="_blank" rel="noopener noreferrer">{{ u.replace('https://github.com/', '') }}</a>
+                      } @else {
+                        <span class="pj-hint au-break">{{ u }}</span>
+                      }
+                    }
+                  </span>
+                }
+              </div>
+              @if (p.passage) {
+                <div class="pj-row">
+                  @if (journal(p.passage); as j) {
+                    <button type="button" class="btn-secondary" (click)="hideJournal(p.passage)">Masquer le journal</button>
+                  } @else {
+                    <button type="button" class="btn-secondary" (click)="loadJournal(p)" [attr.data-testid]="'journal-' + p.passage">Journal</button>
+                  }
+                </div>
+                @if (journal(p.passage); as j) {
+                  <div class="au-journal">
+                    @if (j.loading) { <p class="pj-hint">Chargement du journal…</p> }
+                    @if (j.error) { <p class="pj-error" role="alert">{{ j.error }}</p> }
+                    @if (j.journal; as jr) {
+                      @if (jr.tronque) {
+                        <p class="pj-hint">Seules les {{ jr.lignes.length }} dernières lignes sont affichées.
+                          <button type="button" class="btn-secondary" [disabled]="j.loading" (click)="loadJournal(p, 2000)">Afficher jusqu'à 2000 lignes</button>
+                        </p>
+                      }
+                      @if (jr.lignes.length) { <pre class="pj-pre">{{ jr.lignes.join('\n') }}</pre> } @else { <p class="pj-hint">Journal vide.</p> }
+                    }
+                  </div>
+                }
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="pj-state">Aucun passage pour l'instant.</p>
+      }
+    </div>
+
+    <!-- ── Calendrier ─────────────────────────────────────────────────── -->
+    <div class="pj-card" data-testid="nuits-calendrier">
+      <div class="pj-row au-card-head">
+        <h2>Calendrier</h2>
+        <span class="pj-badge" [class.pj-warn]="s.reglages.calendrier.source === 'reglage'">
+          {{ s.reglages.calendrier.source === 'reglage' ? 'réglé ici' : 'calendrier du dépôt' }}
+        </span>
+      </div>
+      <p class="pj-hint">Pour chaque jour : la tâche et ses cibles — les N applications suivantes de la rotation de la tâche (1 à 5), ou une liste fixe.</p>
+      <div class="au-cal">
+        @for (r of calRows(); track r.jour) {
+          <fieldset class="au-day">
+            <legend>{{ jourLabel(r.jour) }}</legend>
+            <div class="pj-row au-day-row">
+              <label class="pj-fld">
+                <span>Tâche</span>
+                <select #t (change)="setTache(r.jour, t.value)" [attr.data-testid]="'cal-tache-' + r.jour">
+                  <option value="" [selected]="!r.tache">— aucun passage —</option>
+                  @for (x of s.reglages.calendrier.taches; track x) {
+                    <option [value]="x" [selected]="r.tache === x">{{ x }}</option>
+                  }
+                  @if (r.tache && !s.reglages.calendrier.taches.includes(r.tache)) {
+                    <option [value]="r.tache" selected>{{ r.tache }} (inconnue)</option>
+                  }
+                </select>
+              </label>
+              @if (r.tache) {
+                <label class="pj-fld">
+                  <span>Cibles</span>
+                  <select #m (change)="setMode(r.jour, m.value)" [attr.data-testid]="'cal-mode-' + r.jour">
+                    <option value="rotation" [selected]="r.mode === 'rotation'">rotation</option>
+                    <option value="fixe" [selected]="r.mode === 'fixe'">liste fixe</option>
+                  </select>
+                </label>
+                @if (r.mode === 'rotation') {
+                  <label class="pj-fld">
+                    <span>Applications par passage</span>
+                    <select #n (change)="setN(r.jour, n.value)" [attr.data-testid]="'cal-n-' + r.jour">
+                      @for (k of rotationSizes; track k) { <option [value]="k" [selected]="r.n === k">{{ k }}</option> }
+                    </select>
+                  </label>
+                }
+              }
+            </div>
+            @if (r.tache && r.mode === 'fixe') {
+              <div class="au-checks">
+                @for (c of s.reglages.cibles_fixes; track c) {
+                  <label class="pj-check">
+                    <input type="checkbox" [checked]="r.cibles.includes(c)" #cb (change)="toggleCible(r.jour, c, cb.checked)">
+                    {{ cibleLabel(c) }}
+                  </label>
+                }
+              </div>
+            }
+          </fieldset>
+        }
+      </div>
+      @if (calProblems().length) {
+        <ul class="pj-reasons">@for (p of calProblems(); track p) { <li>{{ p }}</li> }</ul>
+      }
+      <div class="pj-row au-actions">
+        <button type="button" class="btn-primary" (click)="saveCalendar()"
+                [disabled]="calBusy() || !calDirty() || calProblems().length > 0" data-testid="cal-save">
+          {{ calBusy() ? 'Enregistrement…' : 'Enregistrer le calendrier' }}
+        </button>
+        @if (calDraft()) {
+          <button type="button" class="btn-secondary" (click)="cancelCalendar()" [disabled]="calBusy()">Annuler les modifications</button>
+        }
+        @if (s.reglages.calendrier.source === 'reglage') {
+          <button type="button" class="pj-danger" #reset (click)="askResetCalendar(reset)" [disabled]="calBusy()" data-testid="cal-depot">
+            Revenir au calendrier du dépôt
+          </button>
+        }
+      </div>
+      @if (calMessage()) { <p class="pj-success" role="status">{{ calMessage() }}</p> }
+      @if (calError()) { <p class="pj-error" role="alert">{{ calError() }}</p> }
+    </div>
+
+    <!-- ── Rotations ──────────────────────────────────────────────────── -->
+    <div class="pj-card" data-testid="nuits-rotations">
+      <h2>Rotations</h2>
+      <p class="pj-hint">Chaque tâche en rotation relit les applications du superutilisateur à tour de rôle ; les applications exclues sont sautées.</p>
+      @if (s.reglages.rotations.length) {
+        <ul class="pj-list">
+          @for (rot of s.reglages.rotations; track rot.tache) {
+            <li>
+              <div class="pj-item-main">
+                <span class="pj-item-name">{{ rot.tache }} — {{ rot.n }} par passage</span>
+                <span class="pj-meta">
+                  <span>position {{ rot.position + 1 }} / {{ rot.total }}</span>
+                  <span>prochaines : {{ rot.prochaines.length ? rot.prochaines.join(', ') : '—' }}</span>
+                </span>
+              </div>
+              <div class="pj-row au-rot">
+                <label class="pj-fld">
+                  <span>Prochaine application</span>
+                  <select #ra (change)="setRotChoice(rot.tache, ra.value)" [attr.data-testid]="'rot-app-' + rot.tache">
+                    @for (a of placeable(); track a) { <option [value]="a" [selected]="rotSelected(rot) === a">{{ a }}</option> }
+                  </select>
+                </label>
+                <button type="button" class="btn-secondary" (click)="placeRotation(rot)"
+                        [disabled]="!!rotBusy() || !rotSelected(rot)" [attr.data-testid]="'rot-place-' + rot.tache">
+                  {{ rotBusy() === rot.tache ? 'Placement…' : 'Placer' }}
+                </button>
+              </div>
+              @if (rotError()[rot.tache]) { <p class="pj-error au-full" role="alert">{{ rotError()[rot.tache] }}</p> }
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="pj-state">Aucune tâche en rotation dans le calendrier.</p>
+      }
+    </div>
+
+    <!-- ── Exclusions ─────────────────────────────────────────────────── -->
+    <div class="pj-card" data-testid="nuits-exclus">
+      <h2>Applications exclues</h2>
+      <p class="pj-hint">Une application exclue n'est plus choisie par les rotations (les listes fixes du calendrier ne sont pas filtrées).</p>
+      @if (s.reglages.apps.length) {
+        <div class="au-checks">
+          @for (a of s.reglages.apps; track a) {
+            <label class="pj-check">
+              <input type="checkbox" [checked]="exclus().includes(a)" #ex (change)="toggleExclu(a, ex.checked)" [attr.data-testid]="'exclu-' + a">
+              {{ a }}
+            </label>
+          }
+        </div>
+      } @else {
+        <p class="pj-state">Aucune application en rotation.</p>
+      }
+      <div class="pj-row au-actions">
+        <button type="button" class="btn-primary" (click)="saveExclus()" [disabled]="exclBusy() || !exclDirty()" data-testid="exclus-save">
+          {{ exclBusy() ? 'Enregistrement…' : 'Enregistrer les exclusions' }}
+        </button>
+        @if (exclDraft()) {
+          <button type="button" class="btn-secondary" (click)="cancelExclus()" [disabled]="exclBusy()">Annuler les modifications</button>
+        }
+      </div>
+      @if (exclMessage()) { <p class="pj-success" role="status">{{ exclMessage() }}</p> }
+      @if (exclError()) { <p class="pj-error" role="alert">{{ exclError() }}</p> }
+    </div>
+  }
+
+  <app-confirm />
+</section>

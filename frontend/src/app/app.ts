@@ -41,7 +41,7 @@ export class AppComponent {
     // Administration (adminGuard sur chaque route).
     { path: '/nouvel-utilisateur',  label: 'Nouvel utilisateur', abbr: 'Nu', adminOnly: true },
     { path: '/modules',             label: 'Modules',            abbr: 'Mo', adminOnly: true },
-    { path: '/relais',              label: 'Relais',             abbr: 'Re', adminOnly: true },
+    { path: '/automatisation',      label: 'Automatisation',     abbr: 'Au', adminOnly: true },
   ];
 
   /** Un non-admin ne voit aucun lien vers une page qui le refuserait. */

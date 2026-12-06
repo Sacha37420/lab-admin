@@ -1,8 +1,13 @@
-<div class="page rl-page">
-  <div class="page-header">
-    <h1 id="rl-title">Relais</h1>
-    <p>L'agent « relais » reprend le travail des nuits sur les projets qui lui sont délégués : il modifie, teste, montre son essai et ouvre une PR. La mise en service reste votre fusion.</p>
-  </div>
+<div class="rl-page" [class.page]="!embedded">
+  @if (embedded) {
+    <h2 id="rl-title" class="rl-embedded-title">Développeur IA — délégations et état</h2>
+    <p class="pj-hint rl-embedded-intro">Le développeur IA (compte « relais ») reprend le travail des tâches planifiées sur les projets qui lui sont délégués : il modifie, teste, montre son essai et ouvre une PR. La mise en service reste votre fusion.</p>
+  } @else {
+    <div class="page-header">
+      <h1 id="rl-title">Relais</h1>
+      <p>L'agent « relais » reprend le travail des nuits sur les projets qui lui sont délégués : il modifie, teste, montre son essai et ouvre une PR. La mise en service reste votre fusion.</p>
+    </div>
+  }
 
   <section class="pj" aria-labelledby="rl-title">
 
