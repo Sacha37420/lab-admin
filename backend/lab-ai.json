@@ -1,6 +1,7 @@
 {
   "version": 1,
   "provider": "modal",
+  "title": "Espace de travail (VS Code)",
   "services": [
     {"name": "chat", "kind": "chat", "model": "qwen2.5-coder-7b-instruct"}
   ]

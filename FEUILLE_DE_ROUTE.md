@@ -114,6 +114,19 @@ la liste des anciennes adresses redirigées (`/debug`). Relecture des affirmatio
 - [x] Parcours réel avec le moteur à jour (`e2edev` jusqu'à VS Code en conception)
 **Vérifié le :** 2026-12-04 — en service (frontend construit sous `lab-lock`, `up -d --no-build`, après le moteur) ; cloisonnement `lab-runner` 3/3. Parcours réel en `e2edev` (Chromium du runner, vrai Keycloak, vrai moteur) : `/lab-admin/concevoir/<id>` → `/ws/e2edev/?workspace=/tmp/lab-ws/conversation.code-workspace` ; conteneur conforme à I1 (étiquettes `lab.ws.mode=conception`/`lab.ws.spec`, quatre variables `LAB_*`, deux tmpfs, maison seule) ; même parcours lancé depuis le vrai bouton d'App Builder (spec d'essai) : conversation Claude Code en pleine largeur à 1280 et 390 px, sans défilement horizontal ; `DELETE /mcp/api/design/workspace` → 200, conteneur retiré. Rapport du secteur : `chantiers/claude-code-app-builder/rapports/lab-admin.md` à la racine du lab.
 
+## Lot 8 — IA (Modal) : « Modal dans mon espace » (modal-ia, I6, PR #18) et lisibilité v7   ·   statut : livré
+**Objectif :** carte « IA (Modal) » de la page Services (développeurs inscrits) : lecture seule du compte Modal et de l'activation `lab-workspace` dans oauth-hub, bouton « Modal dans mon espace » qui demande la clé avec le jeton de l'utilisateur et la remet à l'espace de travail par le navigateur ; définition `lab-workspace` enregistrée au démarrage (`enregistrer_ia`). Contrat : `chantiers/modal-ia/CONTRAT.md` à la racine du lab (I6 en v5, amendement v7/v7.1). Aucune clé d'IA n'est gardée par lab-admin.
+**Tâches :**
+- [x] v5 (PR #18, 2026-12-12) : `backend/lab-ai.json`, copies `lab_ai.py`/`enregistrer_ia.py`, `CMD` v5, `LAB_AI_*` ; `core/modal.client.ts`, `shared/modal-ia/`, `tokenExactUrls()` (quatre chemins exacts d'oauth-hub)
+- [x] v7 : copies du gabarit v7 (`lab_ai.py` I3 v7, `shared/lab-ai/`), classe d'identité `LabAIIdentiteTests` à la place de l'ancien épinglage ; `title` « Espace de travail (VS Code) » ; délais 55 + 55 ; `LAB_AI_SERVICE_CLIENT_*` repliés par `or` (ligne vide du `.env` sans effet)
+- [x] v7.1 : refus `not_ready` lu selon `state` (`building` pendant un job), `budget` ⇒ « Mes clés », rendus par `<app-ai-error>` (`hubAiError`) ; plus de libellé « activez-la » quel que soit l'état
+**Tests à passer avant de clore le lot :**
+- [x] `npm run test:engine` (`core/modal.spec.ts` : chaque état d'un 409, budget, autres refus ; `shared/lab-ai/lab-ai.spec.ts`)
+- [x] `npx ng build` sans erreur ; aucune couleur en dur dans les fichiers ajoutés
+- [x] Tests backend (`LabWorkspaceDefinitionTests`, `LabAIIdentiteTests`)
+- [ ] Parcours réel avec un compte Modal relié (aucun le jour du chantier)
+**Vérifié le :** 2026-12-12 — backend `essai.sh lab-admin api` : 46 tests OK ; `npm run test:engine` : 145/145 ; `npx ng build` sans erreur (node:20-alpine, sous `lab-lock`) ; empreintes des copies vérifiées. Non déployé par ce lot (rapport `chantiers/modal-ia/rapports/B2-lab-admin-v7.md` à la racine du lab).
+
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant
 que l'ancienne tournait, `scripts/app-test.sh` : 20 tests OK, puis `up -d --no-build` ; ports
