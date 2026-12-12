@@ -2,16 +2,23 @@
  * À quelles adresses le jeton de l'utilisateur est-il joint ?
  *
  * Seulement à celles qui tombent SOUS une base configurée : même origine, et
- * chemin égal à celui de la base ou prolongé par « / ». Tout le reste part
+ * chemin égal à celui de la base ou prolongé par « / » — ou à un chemin EXACT de
+ * `exact` (même origine, même chemin, aucun prolongement). Tout le reste part
  * sans jeton — une URL fabriquée, une autre origine, un chemin voisin
  * (`/lab-admin-api-autre`), une remontée (`/x/../ailleurs`, résolue avant la
  * comparaison).
  *
  * Fichier sans dépendance à Angular : testé sous Node (`token-scope.spec.ts`).
  */
-export function carriesToken(url: string, bases: readonly string[], pageOrigin: string): boolean {
+export function carriesToken(url: string, bases: readonly string[], pageOrigin: string,
+                             exact: readonly string[] = []): boolean {
   const target = parse(url, pageOrigin);
   if (!target || target.username || target.password) return false;
+  // Chemins EXACTS (oauth-hub, contrat modal-ia I6) : même origine, même chemin, rien de plus.
+  for (const e of exact) {
+    const x = parse(e, pageOrigin);
+    if (x && x.origin === target.origin && x.pathname === target.pathname) return true;
+  }
   for (const base of bases) {
     const b = parse(base, pageOrigin);
     if (!b || b.origin !== target.origin) continue;

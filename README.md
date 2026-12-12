@@ -95,13 +95,15 @@ Ce que fait le **moteur** (hors de ce dépôt) : il vérifie à chaque appel qui
 appartient le projet, puis agit. Un projet qui n'appartient pas à l'appelant lui est rendu comme
 introuvable.
 
-Ce que fait le **backend** de `lab-admin` : quatre routes, toutes d'administration. Il crée des
+Ce que fait le **backend** de `lab-admin` : cinq routes, dont quatre d'administration. Il crée des
 comptes par un compte de service Keycloak, lit en lecture seule dans le dépôt du lab monté dans le
 conteneur les groupes requis par chaque app (jamais un fichier `.env`), donne les liens
-d'administration et lit le catalogue d'App Builder. Il n'a aucune table à lui.
+d'administration et lit le catalogue d'App Builder. Sa seule table, `spec_links`, garde le lien
+projet ↔ spécification d'App Builder (`/api/spec-links/<app>/`).
 
-Ce que le backend **ne fait pas** : rien pour les développeurs. Aucune de ses vues n'est ouverte à
-un non-administrateur. Ajouter un endpoint ici pour une page de développeur reviendrait à donner
+Ce que le backend **ne fait pas** : presque rien pour les développeurs. Une seule vue est ouverte à
+un non-administrateur : `/api/spec-links/<app>/` (`IsLabMember`, lignes de l'appelant seulement,
+inventaire `MEMBER_ROUTES` tenu par `DefaultDenyTests`). Ajouter un endpoint ici pour une page de développeur reviendrait à donner
 un privilège à `lab-admin` : la fonction va dans le moteur. Il ne liste pas les apps et ne lance
 aucun test : c'est le moteur qui le fait.
 
@@ -117,7 +119,8 @@ jeton sans l'un de ces groupes (`backend/api/authentication.py`).
 
 **La permission par défaut est fermée.** Entrer ne donne rien : la permission par défaut du
 backend exige le groupe `admins` (`DEFAULT_PERMISSION_CLASSES = ['api.permissions.IsLabAdmin']`,
-`backend/config/settings.py`). Aucune vue n'y échappe.
+`backend/config/settings.py`). Seule `/api/spec-links/<app>/` y échappe (`IsLabMember`, voir plus
+haut).
 
 Deux règles pour qui modifie ce dépôt :
 
@@ -130,7 +133,7 @@ Deux règles pour qui modifie ce dépôt :
 
 Les gardes Angular ne sont que de l'affichage : ce sont le backend et le moteur qui refusent.
 Un test vérifie, route par route et méthode par méthode, qu'un développeur non administrateur
-reçoit 403 sur tout le backend (`backend/api/tests.py`).
+reçoit 403 sur tout le backend sauf `spec-links/<app>/` (`backend/api/tests.py`).
 
 **Les secrets à l'écran.** Quatre secrets passent par l'interface ; la règle est la même pour
 tous :
@@ -146,11 +149,27 @@ tous :
 URL ou la console ; le garder dans un service partagé entre pages ; l'afficher sans action de
 l'utilisateur ; afficher sa longueur.
 
-**Le jeton ne part que vers trois adresses.** L'intercepteur ne joint le jeton de l'utilisateur
-qu'aux requêtes qui tombent sous l'API de `lab-admin`, l'API web du moteur, ou l'API de remise
-d'App Builder (`/api/handoff/`, si elle est configurée) : même origine, chemin égal ou prolongé
-par « / » (`core/token-scope.ts`, `tokenBases()` dans `core/env.ts`). Toute autre requête part sans
-jeton. Ajouter un appel vers un autre service demande donc d'ajouter sa base à `tokenBases()`.
+**Le jeton ne part que vers trois adresses, plus quatre chemins exacts.** L'intercepteur ne joint
+le jeton de l'utilisateur qu'aux requêtes qui tombent sous l'API de `lab-admin`, l'API web du
+moteur, ou l'API de remise d'App Builder (`/api/handoff/`, si elle est configurée) : même origine,
+chemin égal ou prolongé par « / » (`core/token-scope.ts`, `tokenBases()` dans `core/env.ts`). Et,
+pour la carte « IA (Modal) » (contrat modal-ia I6), à quatre chemins **exacts** d'oauth-hub, sans
+prolongement : `/oauth-hub-api/api/keys/`, `/oauth-hub-api/api/ai/`, `…/api/ai/lab-workspace/key`
+et `…/api/ai/lab-workspace/rotate` (`tokenExactUrls()`). Toute autre requête part sans jeton —
+dont le jeton GitHub d'oauth-hub et tout `/ws/`, qui n'entre jamais dans ces listes. Ajouter un
+appel vers un autre service demande donc d'ajouter sa base à `tokenBases()`.
+
+**IA (Modal) de l'espace de travail** (contrat modal-ia I6). Carte de la page Services, montrée
+aux développeurs inscrits comme « Ma base » : lecture seule du compte Modal et de l'état de l'IA
+`lab-workspace` dans oauth-hub, liens vers « Mes clés » et « Mes IA ». Le bouton « Modal dans mon
+espace » vérifie d'abord que l'espace de travail répond (`GET /ws/<uid>/_chat/api/modal-key`, par
+`fetch`, sans jeton), demande la clé à oauth-hub avec le jeton de l'utilisateur, la remet à
+l'espace (`POST` même adresse, sans `Authorization`), et la fait tourner chez oauth-hub si la
+remise échoue. La clé ne vit que le temps de l'appel (`shared/modal-ia/`, `core/modal.client.ts`).
+Le backend n'appelle jamais l'IA : au démarrage, `manage.py enregistrer_ia` envoie seulement la
+définition `lab-workspace` (`backend/lab-ai.json`) à oauth-hub avec le compte de service
+`lab-admin-admin` ; son échec ne bloque pas le démarrage (`api/lab_ai.py` et la commande sont des
+copies à l'identique du gabarit, vérifiées par empreinte dans les tests).
 
 **Ce qui vient d'App Builder** est rendu en texte brut, jamais en HTML ; seuls les champs du
 contrat sont repris des réponses ; le contenu d'une graine (feuille de route, cahier des charges)
@@ -193,6 +212,7 @@ frontend/src/app/
   shared/
     ma-base/          base de données, mot de passe à la demande, pgAdmin personnel
     email/            comptes d'envoi (page Services) et choix du compte d'un projet
+    modal-ia/         carte « IA (Modal) » de Services et remise de la clé à l'espace
     env-vars/         variables d'environnement d'un projet, valeur à la demande
     job-suivi/        suivi d'une création, d'un déploiement, d'un test, de la construction d'un essai
     essai/            adresse d'essai d'un projet (/dev-<uid>/) : état, construire, arrêter —
@@ -208,6 +228,8 @@ backend/api/
   infra_info.py       liens d'administration
   lab_groups.py       lecture du dépôt du lab : groupes requis par chaque app
   keycloak_admin.py   compte de service pour la création de comptes
+  lab_ai.py, management/commands/enregistrer_ia.py   copies du gabarit (modal-ia) : définition
+                      `lab-workspace` (backend/lab-ai.json) envoyée à oauth-hub au démarrage
   models_appbuilder.py   lecture seule du catalogue d'App Builder (aucune table propre)
   tests.py            tests du cloisonnement
 ```

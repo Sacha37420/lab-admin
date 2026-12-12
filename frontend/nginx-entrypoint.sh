@@ -16,6 +16,7 @@ window.__env = {
   engineUrl:        "https://${DOMAIN}/mcp/api",
   storageUrl:       "https://${DOMAIN}/storage/",
   oauthHubUrl:      "https://${DOMAIN}/oauth-hub/",
+  oauthHubApiUrl:   "https://${DOMAIN}/oauth-hub-api",
   appBuilderUrl:    "https://${DOMAIN}/app-builder",
   appBuilderApiUrl: "https://${DOMAIN}/app-builder-api",
   codeServerUrl:    "https://${DOMAIN}/code"
@@ -32,6 +33,7 @@ window.__env = {
   engineUrl:        window.location.origin + '/mcp/api',
   storageUrl:       window.location.protocol + '//' + window.location.hostname + ':4211/',
   oauthHubUrl:      window.location.protocol + '//' + window.location.hostname + ':4215/',
+  oauthHubApiUrl:   window.location.protocol + '//' + window.location.hostname + ':8100',
   appBuilderUrl:    window.location.protocol + '//' + window.location.hostname + ':4205',
   appBuilderApiUrl: window.location.protocol + '//' + window.location.hostname + ':8087',
   codeServerUrl:    ''

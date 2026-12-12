@@ -4,9 +4,10 @@ import { EngineService } from '../../core/engine.service';
 import { KeycloakService } from '../../core/keycloak.service';
 import { EngineError, Me, Profile, profileOf, toEngineError } from '../../core/engine.client';
 import { RouterLink } from '@angular/router';
-import { apiUrl, labEnv } from '../../core/env';
+import { apiUrl, labEnv, oauthHubApiUrl } from '../../core/env';
 import { MaBaseComponent } from '../../shared/ma-base/ma-base.component';
 import { EmailProfilsComponent } from '../../shared/email/email-profils.component';
+import { ModalIaComponent } from '../../shared/modal-ia/modal-ia.component';
 
 interface Tool { name: string; url: string; description: string }
 /** pgAdmin et phpLDAPadmin : liés à la boucle locale de l'hôte, on y entre par tunnel SSH. */
@@ -19,7 +20,8 @@ interface Tunnel { command: string; text: string; urls: Record<string, string> }
  * Règle : un service qu'on ne peut pas ouvrir N'EST PAS AFFICHÉ.
  *
  * - tout le monde (admins et developers) : Mon compte, Storage, OAuth Hub ;
- * - développeur initialisé : Ma base + pgAdmin personnel, Email, MCP ;
+ * - développeur initialisé : Ma base + pgAdmin personnel, Email, IA (Modal) — si l'API
+ *   d'oauth-hub est configurée —, MCP ;
  * - admins : toutes les entrées de l'ancienne page Outils, telles que
  *   `GET /api/tools/` les rend (appelé pour eux SEULEMENT), plus l'éditeur du lab ;
  *   pgAdmin et phpLDAPadmin n'ont plus de carte : indication de tunnel SSH (même réponse).
@@ -27,7 +29,7 @@ interface Tunnel { command: string; text: string; urls: Record<string, string> }
 @Component({
   selector: 'app-services',
   standalone: true,
-  imports: [RouterLink, MaBaseComponent, EmailProfilsComponent],
+  imports: [RouterLink, MaBaseComponent, EmailProfilsComponent, ModalIaComponent],
   templateUrl: './services.component.html',
 })
 export class ServicesComponent implements OnInit {
@@ -52,6 +54,8 @@ export class ServicesComponent implements OnInit {
   /** Compte éligible dont l'initialisation n'a pas encore eu lieu (elle se fait sur l'accueil). */
   needsInit = computed(() => (this.profile() === 'dev' || this.profile() === 'superuser') && !this.me()?.initialized);
   codeUrl = labEnv().codeServerUrl || '';
+  /** Carte « IA (Modal) » (contrat modal-ia I6) : seulement si l'API d'oauth-hub est configurée. */
+  hasHubApi = !!oauthHubApiUrl();
 
   ngOnInit(): void {
     // Sans réponse du moteur : seules les cartes qui dépendent de lui manquent.
