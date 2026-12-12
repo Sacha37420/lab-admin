@@ -124,6 +124,23 @@ KEYCLOAK_ADMIN_CLIENT_SECRET = config('KEYCLOAK_ADMIN_CLIENT_SECRET', default=''
 # différente de l'issuer public — évite le hairpin NAT depuis le container.
 KEYCLOAK_ADMIN_BASE_URL = config('KEYCLOAK_ADMIN_BASE_URL', default='http://keycloak:8080')
 
+# ── IA du lab (Modal, par oauth-hub) — contrat modal-ia I6 ─────────────────────
+# lab-admin n'appelle JAMAIS l'IA : il ne fait qu'enregistrer la définition `lab-workspace`
+# (backend/lab-ai.json) au démarrage (`manage.py enregistrer_ia`, qui s'appuie sur api/lab_ai.py,
+# copié à l'identique du gabarit). La clé, elle, est demandée par le NAVIGATEUR de l'utilisateur
+# et remise à son espace de travail (frontend, shared/modal-ia). Compte de service : le client
+# compagnon existant `lab-admin-admin` (mêmes identifiants par défaut).
+LAB_AI_APP = config('LAB_AI_APP', default='lab-workspace')
+LAB_AI_OAUTH_HUB_URL = config('LAB_AI_OAUTH_HUB_URL', default='http://oauth-hub-backend:8000')
+LAB_AI_SERVICE_CLIENT_ID = config('LAB_AI_SERVICE_CLIENT_ID', default=KEYCLOAK_ADMIN_CLIENT_ID)
+LAB_AI_SERVICE_CLIENT_SECRET = config('LAB_AI_SERVICE_CLIENT_SECRET', default=KEYCLOAK_ADMIN_CLIENT_SECRET)
+LAB_AI_KEYCLOAK_TOKEN_URL = config(
+    'LAB_AI_KEYCLOAK_TOKEN_URL',
+    default=f"{KEYCLOAK_ADMIN_BASE_URL.rstrip('/')}/realms/{KEYCLOAK_REALM or 'ssolab'}/protocol/openid-connect/token",
+)
+LAB_AI_WAIT_S = config('LAB_AI_WAIT_S', default=90, cast=int)
+LAB_AI_TIMEOUT_S = config('LAB_AI_TIMEOUT_S', default=120, cast=int)
+
 # ── Lien de base du serveur (mêmes règles que reset_url.sh / scripts/add-user.sh) ──
 DOMAIN = config('DOMAIN', default='CHANGE_ME').strip()
 SERVER_URL_WAN = config('SERVER_URL_WAN', default='')

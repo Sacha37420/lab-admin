@@ -651,3 +651,75 @@ class UnknownSigningKeyTests(TestCase):
     def test_unknown_signing_key_is_refused_not_500(self):
         resp = APIClient().get('/api/tools/', HTTP_AUTHORIZATION=f"Bearer {token('sacha', ['admins'])}")
         self.assertEqual(resp.status_code, 403)
+
+
+class LabWorkspaceDefinitionTests(TestCase):
+    """Contrat modal-ia I6 : lab-admin enregistre la définition `lab-workspace` auprès d'oauth-hub
+    (`manage.py enregistrer_ia`) et n'appelle jamais l'IA lui-même. Aucun appel réseau réel."""
+
+    LAB_AI_SHA256 = '96a25507ba9af0f5e3046d55ca89a3b89074a7573d8c61ad1ef43dd76a18f5e2'
+    ENREGISTRER_IA_SHA256 = 'e91196550655e9444449521e21be24ae5175da56d7d24c20a2dea1917553354b'
+
+    def _base(self):
+        from django.conf import settings
+        return settings.BASE_DIR
+
+    def test_lab_ai_json_un_service_chat(self):
+        import json
+        with open(os.path.join(self._base(), 'lab-ai.json'), encoding='utf-8') as fh:
+            d = json.load(fh)
+        self.assertEqual(set(d), {'version', 'provider', 'services'})
+        self.assertEqual((d['version'], d['provider']), (1, 'modal'))
+        self.assertEqual(len(d['services']), 1)
+        svc = d['services'][0]
+        self.assertEqual(set(svc), {'name', 'kind', 'model'})
+        self.assertEqual((svc['name'], svc['kind']), ('chat', 'chat'))
+        self.assertRegex(svc['model'], r'^[a-z0-9][a-z0-9.\-]{0,63}$')
+
+    def test_copies_identiques_au_gabarit(self):
+        import hashlib
+        for rel, sha in (('api/lab_ai.py', self.LAB_AI_SHA256),
+                         ('api/management/commands/enregistrer_ia.py', self.ENREGISTRER_IA_SHA256)):
+            with open(os.path.join(self._base(), rel), 'rb') as fh:
+                self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), sha, rel)
+
+    def test_cmd_du_conteneur(self):
+        with open(os.path.join(self._base(), 'Dockerfile'), encoding='utf-8') as fh:
+            text = fh.read()
+        self.assertIn('python manage.py migrate --no-input && { python manage.py enregistrer_ia || true; } '
+                      '&& exec gunicorn', text)
+
+    @override_settings(LAB_AI_APP='lab-workspace', LAB_AI_OAUTH_HUB_URL='http://oauth-hub-backend:8000')
+    def test_enregistrer_ia_envoie_la_definition(self):
+        import io
+        import json
+        from django.core.management import call_command
+        from . import lab_ai
+        with open(os.path.join(self._base(), 'lab-ai.json'), encoding='utf-8') as fh:
+            expected = json.load(fh)
+        resp = mock.Mock(status_code=200)
+        resp.json.return_value = {'app': 'lab-workspace', 'sha256': 'x', 'changed': True}
+        out = io.StringIO()
+        with mock.patch.object(lab_ai, '_service_token', return_value='jeton-de-service'), \
+                mock.patch('requests.put', return_value=resp) as put:
+            call_command('enregistrer_ia', stdout=out)
+        put.assert_called_once()
+        args, kwargs = put.call_args
+        self.assertEqual(args[0], 'http://oauth-hub-backend:8000/api/ai/apps/lab-workspace/')
+        self.assertEqual(kwargs['json'], expected)
+        self.assertEqual(kwargs['headers'], {'Authorization': 'Bearer jeton-de-service'})
+        self.assertIs(kwargs['allow_redirects'], False)
+        self.assertEqual(out.getvalue().strip(), 'IA : définition enregistrée (modifiée).')
+
+    @override_settings(LAB_AI_APP='lab-workspace', LAB_AI_OAUTH_HUB_URL='http://oauth-hub-backend:8000')
+    def test_enregistrer_ia_ne_fait_jamais_echouer_le_demarrage(self):
+        import io
+        import requests as rq
+        from django.core.management import call_command
+        from . import lab_ai
+        out = io.StringIO()
+        with mock.patch.object(lab_ai, '_service_token', return_value='jeton-de-service'), \
+                mock.patch('requests.put', side_effect=rq.ConnectionError('http://oauth-hub-backend:8000 secret')):
+            call_command('enregistrer_ia', stdout=out)
+        self.assertEqual(out.getvalue().strip(),
+                         'IA : oauth-hub injoignable (ConnectionError), définition non enregistrée.')

@@ -92,6 +92,17 @@
         <app-email-profils [bare]="true" />
       </div>
 
+      <!-- ── Développeur : l'IA de son espace de travail (contrat modal-ia I6) ── -->
+      @if (hasHubApi) {
+        <div class="env-card">
+          <div class="env-card-header">
+            <h2>IA (Modal)</h2>
+            <span class="env-path">votre compte Modal, par oauth-hub</span>
+          </div>
+          <app-modal-ia [oauthHubUrl]="oauthHubUrl()" />
+        </div>
+      }
+
       <!-- ── Développeur : le lab pour ses assistants ──────────────────────── -->
       @if (me()?.mcp_url) {
         <div class="env-card">
