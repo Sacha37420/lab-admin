@@ -191,6 +191,15 @@
             conversation avec Claude (votre abonnement) ; <strong>Mistral Vibe</strong> ouvre la conversation seule. Les deux
             derniers sont pensés pour le téléphone.</p>
         }
+        @if (showOwner() && relaisPrs().length) {
+          <p class="pj-hint" role="status">
+            <strong>Développeur IA :</strong>
+            {{ relaisPrs().length }} PR testée{{ relaisPrs().length > 1 ? 's' : '' }} pas encore en service
+            @if (relaisAFusionner()) { — {{ relaisAFusionner() }} à fusionner }
+            @if (relaisADeployer()) { — {{ relaisADeployer() }} à déployer }
+            (badges « PR IA » ci-dessous ; fusionner par <em>merge commit</em>).
+          </p>
+        }
         @for (section of sections(); track section.key) {
           <div class="pj-section" [attr.data-kind]="section.key">
             @if (section.title) {
@@ -236,6 +245,15 @@
                       <span class="pj-ports">ports :@if (p.ports.backend) { backend {{ p.ports.backend }}}@if (p.ports.backend && p.ports.frontend) { ·}@if (p.ports.frontend) { frontend {{ p.ports.frontend }}}</span>
                     }
                   </span>
+                  @if (showOwner() && relaisByApp().get(p.name); as prs) {
+                    <span class="pj-meta pj-relais-prs" [attr.aria-label]="'PR du développeur IA de ' + p.name">
+                      <span class="pj-badge pj-warn" title="PR ouvertes par le développeur IA après des tests verts">PR IA</span>
+                      @for (r of prs; track r.numero) {
+                        <a [href]="r.pr_url" target="_blank" rel="noopener" [title]="r.titre + ' — ' + relaisPrLabel(r.etat).title">#{{ r.numero }}</a>
+                        <span [class]="'pj-badge ' + toneClass(relaisPrLabel(r.etat).tone)" [title]="relaisPrLabel(r.etat).title">{{ relaisPrLabel(r.etat).label }}</span>
+                      }
+                    </span>
+                  }
                   @if (wsError()?.app === p.name) {
                     <span class="pj-error" role="alert">{{ wsMessage(wsError()!.error) }}
                       @if (wsError()?.error?.connectUrl; as u) { <a [href]="u" target="_blank" rel="noopener">Relier mon compte GitHub ↗</a> }

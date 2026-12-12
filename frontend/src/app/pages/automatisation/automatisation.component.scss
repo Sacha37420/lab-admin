@@ -1,0 +1,76 @@
+// Page « Automatisation » — tokens de styles.scss uniquement (aucune couleur en dur).
+:host { display: block; }
+.au-page { max-width: 1100px; }
+
+.au-tabs {
+  display: flex; gap: var(--space-2); margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.au-tab {
+  min-height: 44px; min-width: 44px; padding: 0 var(--space-5);
+  background: transparent; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px;
+  color: var(--text-mute); font-family: var(--font-ui); font-size: var(--text-base); font-weight: 600; cursor: pointer;
+  &:hover { color: var(--text); }
+  &[aria-selected='true'] { color: var(--accent); border-bottom-color: var(--accent); }
+  &:focus-visible { outline: 3px solid var(--accent-tint); outline-offset: 2px; }
+}
+
+.au-card-head { justify-content: space-between; }
+.au-inline { margin-left: var(--space-2); }
+.au-break { overflow-wrap: anywhere; }
+.au-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; overflow-wrap: anywhere; }
+.au-actions { align-items: flex-end; }
+.au-launch { margin-top: var(--space-2); }
+.au-sep { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.au-paused { border-color: var(--warning); background: var(--warning-tint); }
+.au-details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent); }
+.au-passage { align-items: flex-start; }
+.au-journal { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.au-full { flex-basis: 100%; }
+
+.au-cal { display: flex; flex-direction: column; gap: var(--space-3); }
+.au-day {
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg);
+  padding: var(--space-3) var(--space-4); margin: 0; min-width: 0;
+  legend { font-weight: 600; color: var(--text); padding: 0 var(--space-1); text-transform: capitalize; }
+}
+.au-day-row { align-items: flex-end; }
+.au-checks { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.au-rot { align-items: flex-end; }
+
+@media (max-width: 899px) {
+  .au-actions > button { width: 100%; }
+  .au-rot > button { width: 100%; }
+  .pj-dl { grid-template-columns: 1fr; }
+  .au-tab { flex: 1 1 0; }
+}
+
+// En-tête (rôles et déclenchement) et onglet Prompts.
+.au-intro { margin-bottom: var(--space-4); }
+.au-facts { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); color: var(--text); line-height: 1.6; }
+.au-chain { display: block; font-size: var(--text-sm); color: var(--text); line-height: 1.6; }
+.au-plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+
+.au-prompts { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: var(--space-4); align-items: start; }
+.au-prompt-btn {
+  width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); text-align: left;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+  color: var(--text); font-family: var(--font-ui); font-size: var(--text-sm); cursor: pointer;
+  &:hover { background: var(--bg); }
+  &[aria-current='true'] { background: var(--accent-tint); border-color: var(--accent); }
+  &:focus-visible { outline: 3px solid var(--accent-tint); outline-offset: 2px; }
+}
+.au-prompt-name { font-family: var(--font-mono); font-weight: 600; overflow-wrap: anywhere; }
+.au-prompt-role { flex-basis: 100%; font-size: var(--text-xs); color: var(--text-mute); }
+.au-textarea { min-height: 360px !important; }
+.au-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.au-mark { background: var(--accent-tint); color: var(--accent-deep); border-radius: var(--radius-sm); padding: 0 2px; }
+.au-mark-used { outline: 1px solid var(--accent); }
+.au-mark-bad { background: var(--danger-tint); color: var(--danger); }
+.au-markers dt { font-weight: 400; }
+.au-narrow { max-width: 320px; }
+
+@media (max-width: 899px) {
+  .au-prompts { grid-template-columns: 1fr; }
+}

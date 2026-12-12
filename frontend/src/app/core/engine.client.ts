@@ -28,7 +28,11 @@ export type EngineErrorCode =
   // lecture d'une variable d'environnement gérée par le lab
   | 'managed_key'
   // adresse d'essai (chantier essai-dev, I2)
-  | 'no_workspace';
+  | 'no_workspace'
+  // nuits (chantier automatisation-ui, I5 v2)
+  | 'paused' | 'auto_unavailable' | 'demande_en_cours'
+  // campagne du relais (chantier relais-campagne, I1 v1)
+  | 'conflict';
 
 /**
  * Erreur normalisée. `code` vaut un `EngineErrorCode`, ou l'un des deux codes
@@ -56,6 +60,8 @@ export interface EngineError {
   /** `workspace_limit`. */
   open: number | null;
   max: number | null;
+  /** `invalid` : le champ refusé (`field`, I5 du chantier automatisation-ui), `null` sinon. */
+  field: string | null;
 }
 
 function str(v: unknown): string | null {
@@ -82,6 +88,7 @@ export function toEngineError(err: unknown): EngineError {
     service: str(body['service']),
     open: num(body['open']),
     max: num(body['max']),
+    field: str(body['field']),
   };
   if (code) {
     return { ...base, code: code as EngineErrorCode, detail: str(body['detail']) ?? `Erreur du moteur (${code}).` };
@@ -215,6 +222,9 @@ export interface GithubGap {
 /** Nature d'un projet (I5 v10) : app déployée (`deploiement/`) ou service du cadriciel (racine). */
 export type ProjectKind = 'application' | 'outil';
 
+/** Chantier « relais », I3 (v1). */
+export type ProjectAccess = 'owner' | 'delegate' | 'superuser';
+
 export type CloisonnementVerdict = TestVerdict;
 export interface CloisonnementCase { title: string; status: string; }
 /** Dernier lancement du test de cloisonnement connu du moteur, quelle qu'en soit l'origine. */
@@ -231,6 +241,11 @@ export interface Project {
   kind?: ProjectKind;
   /** Absent tant que le moteur en service ne le rend pas : à tolérer (« — »). */
   github?: GithubGap | null;
+  /**
+   * Chantier « relais », I3 (v1) : à quel titre l'appelant voit ce projet. Absent tant que le
+   * moteur en service ne le rend pas.
+   */
+  access?: ProjectAccess;
   name: string;
   owner: string;
   repo_url: string | null;
@@ -1073,6 +1088,410 @@ export function modulesErrorText(e: EngineError, where: 'list' | 'other' = 'othe
   return e.detail;
 }
 
+// ── Relais (chantier « relais », contrat v1 : I2 routes, I6 état de l'orchestrateur) ─
+
+/** `suspended` d'I2 : présent tant que le fichier de suspension existe. */
+export interface RelaisSuspension { by: string; at: string; reason: string; }
+
+/** Une ligne de `.delegations` (I2). */
+export interface Delegation { app: string; delegate: string; owner: string; }
+/** `GET /delegations` : triée par app puis délégué ; `[]` si aucune. */
+export interface Delegations { delegations: Delegation[]; suspended: RelaisSuspension | null; }
+/** `PUT /delegations/{app}/{uid}` : `created: false` = la ligne existait déjà. */
+export interface DelegationAdded { app: string; delegate: string; created: boolean; }
+/** `DELETE /delegations/{app}/{uid}`. */
+export interface DelegationRemoved { app: string; delegate: string; removed: boolean; workspace_closed: boolean; }
+/** `POST /relais/stop` (idempotent : un second arrêt rend des listes vides). */
+export interface RelaisStopped { suspended: RelaisSuspension; workspaces_closed: string[]; previews_stopped: string[]; }
+/** `POST /relais/observe` : ticket d'observateur, usage unique. */
+export interface RelaisObserve { url: string; app: string; }
+
+/** I6 : `mode` de l'orchestrateur. */
+export type OrchestratorMode = 'actif' | 'pause' | 'arrete' | 'hors_plage' | 'auth';
+export type OrchestratorSource = 'pr_nuit' | 'decision' | 'propose';
+export type OrchestratorStep = 'espace' | 'session' | 'tests' | 'correction' | 'pr' | 'attente_fusion' | 'suivi';
+export interface OrchestratorItem { id: string; source: OrchestratorSource | string; app: string; titre: string; depuis: string; }
+export interface OrchestratorCurrent {
+  id: string; app: string; titre: string; etape: OrchestratorStep | string; depuis: string; pr_url: string | null;
+}
+/**
+ * I6, clé `prs` : PR du relais pas encore en service. Toutes ont passé les tests backend (et
+ * l'essai quand il existe) avant d'être ouvertes. `a_fusionner` : attend ta fusion ;
+ * `suivi_deploiement` : fusionnée, le déploiement automatique est en cours ; `a_deployer` :
+ * fusionnée, déploiement automatique coupé — bouton « Déployer ».
+ */
+export type RelaisPrEtat = 'a_fusionner' | 'suivi_deploiement' | 'a_deployer';
+export interface RelaisPr {
+  app: string; titre: string; numero: number; pr_url: string;
+  ouverte_le: string; fusionnee_le: string | null; etat: RelaisPrEtat;
+}
+/** Libellé court et ton d'une PR du relais, pour la liste des projets. */
+export function relaisPrLabel(etat: RelaisPrEtat): { label: string; tone: 'warn' | 'ok' | '' ; title: string } {
+  switch (etat) {
+    case 'a_fusionner': return { label: 'à fusionner', tone: 'warn', title: 'Tests passés ; attend ta fusion (merge commit) sur GitHub' };
+    case 'a_deployer': return { label: 'à déployer', tone: 'warn', title: 'Fusionnée ; déploiement automatique coupé : bouton « Déployer »' };
+    default: return { label: 'déploiement en cours', tone: '', title: 'Fusionnée ; le relais suit la mise en service automatique' };
+  }
+}
+
+/** Les PR du relais rangées par app, dans l'ordre d'ouverture. */
+export function relaisPrsByApp(prs: readonly RelaisPr[]): Map<string, RelaisPr[]> {
+  const m = new Map<string, RelaisPr[]>();
+  for (const p of [...prs].sort((x, y) => x.ouverte_le.localeCompare(y.ouverte_le))) {
+    const l = m.get(p.app) ?? [];
+    l.push(p);
+    m.set(p.app, l);
+  }
+  return m;
+}
+
+export interface OrchestratorFailure { id: string; app: string; titre: string; etape: string; raison: string; at: string; }
+/** I6 : le fichier `etat.json`, relayé TEL QUEL par le moteur (qui ne l'interprète pas). */
+export interface OrchestratorState {
+  version: number;
+  updated_at: string;
+  mode: OrchestratorMode | string;
+  raison_mode: string;
+  file: OrchestratorItem[];
+  en_cours: OrchestratorCurrent | null;
+  dernier_echec: OrchestratorFailure | null;
+  /** Absent d'un orchestrateur antérieur : liste vide. */
+  prs: RelaisPr[];
+  faits_aujourdhui: number;
+  limite_jour: number;
+}
+
+// ── Campagne du relais (chantier « relais-campagne », contrat v1, I1) ─────────
+// Formes et lecture de l'état (I2) : `campagne.ts`.
+
+/** `spec` d'I1 : les cinq clés, toutes chaînes. */
+export interface CampaignSpec {
+  spec_id: string; fingerprint: string; title: string; cahier_des_charges_md: string; lots_md: string;
+}
+/** Corps de `POST /relais/campaign` (I1). */
+export interface CampaignBody { app: string; budget: number; spec: CampaignSpec | null; }
+/** `202` de `POST /relais/campaign`. */
+export interface CampaignStarted { app: string; budget: number; requested_at: string; spec: boolean; }
+export type CampaignStopMode = 'annuler' | 'terminer';
+/** `200` de `POST /relais/campaign/stop` ; `removed_request` : la campagne n'était que demandée. */
+export interface CampaignStopped { app: string; mode: CampaignStopMode; requested_at: string; removed_request: boolean; }
+
+/** `GET /relais` (I2), après `toRelaisState()`. */
+export interface RelaisState {
+  suspended: RelaisSuspension | null;
+  workspace: { uid: string; open: boolean; app: string | null };
+  orchestrator: OrchestratorState | null;
+  state_age_s: number | null;
+}
+
+/** Longueur maximale de la raison d'un arrêt (I2). */
+export const RELAIS_REASON_MAX = 200;
+
+export function toSuspension(raw: unknown): RelaisSuspension | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  return { by: text(o['by']), at: text(o['at']), reason: text(o['reason']) };
+}
+
+function strOrNull(v: unknown): string | null { return typeof v === 'string' && v !== '' ? v : null; }
+function isObj(v: unknown): v is Record<string, unknown> { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+
+/**
+ * `orchestrator` vient d'un fichier écrit par l'orchestrateur et relayé sans contrôle de forme
+ * (I2 : « s'il est un objet JSON valide ») : chaque champ est lu avec prudence. Un objet est
+ * toujours rendu comme un état (jamais confondu avec « orchestrateur arrêté ») ; seul `null`
+ * (ou une valeur qui n'est pas un objet) donne `null`.
+ */
+export function toOrchestrator(raw: unknown): OrchestratorState | null {
+  if (!isObj(raw)) return null;
+  const item = (v: unknown): OrchestratorItem | null => isObj(v) && typeof v['id'] === 'string'
+    ? { id: v['id'], source: text(v['source']), app: text(v['app']), titre: text(v['titre']), depuis: text(v['depuis']) }
+    : null;
+  const cur = raw['en_cours'];
+  const fail = raw['dernier_echec'];
+  const ETATS: readonly string[] = ['a_fusionner', 'suivi_deploiement', 'a_deployer'];
+  const pr = (v: unknown): RelaisPr | null => isObj(v) && typeof v['app'] === 'string' && v['app'] !== ''
+      && typeof v['numero'] === 'number' && typeof v['pr_url'] === 'string' && v['pr_url'].startsWith('https://github.com/')
+      && typeof v['etat'] === 'string' && ETATS.includes(v['etat'])
+    ? { app: v['app'], titre: text(v['titre']), numero: v['numero'], pr_url: v['pr_url'],
+        ouverte_le: text(v['ouverte_le']), fusionnee_le: strOrNull(v['fusionnee_le']), etat: v['etat'] as RelaisPrEtat }
+    : null;
+  return {
+    version: typeof raw['version'] === 'number' ? raw['version'] : 0,
+    updated_at: text(raw['updated_at']),
+    mode: text(raw['mode']),
+    raison_mode: text(raw['raison_mode']),
+    file: Array.isArray(raw['file']) ? raw['file'].map(item).filter((i): i is OrchestratorItem => i !== null) : [],
+    en_cours: isObj(cur) ? {
+      id: text(cur['id']), app: text(cur['app']), titre: text(cur['titre']), etape: text(cur['etape']),
+      depuis: text(cur['depuis']), pr_url: strOrNull(cur['pr_url']),
+    } : null,
+    dernier_echec: isObj(fail) ? {
+      id: text(fail['id']), app: text(fail['app']), titre: text(fail['titre']), etape: text(fail['etape']),
+      raison: text(fail['raison']), at: text(fail['at']),
+    } : null,
+    prs: Array.isArray(raw['prs']) ? raw['prs'].map(pr).filter((p): p is RelaisPr => p !== null) : [],
+    faits_aujourdhui: count(raw['faits_aujourdhui']),
+    limite_jour: count(raw['limite_jour']),
+  };
+}
+
+/** `GET /relais` normalisé. */
+export function toRelaisState(raw: unknown): RelaisState {
+  const o = obj(raw);
+  const ws = obj(o['workspace']);
+  const age = o['state_age_s'];
+  return {
+    suspended: toSuspension(o['suspended']),
+    workspace: { uid: text(ws['uid']), open: ws['open'] === true, app: strOrNull(ws['app']) },
+    orchestrator: toOrchestrator(o['orchestrator']),
+    state_age_s: typeof age === 'number' && Number.isFinite(age) ? age : null,
+  };
+}
+
+// ── Tâches planifiées (« nuits ») et relais (chantier automatisation-ui, contrat v3, I5, I7, I10) ───────────────────────
+//
+// Routes superutilisateur seul : `GET /auto`, `GET /auto/passages/<id>/journal`, pause,
+// calendrier, exclusions, rotation, jetons (écriture seule) et demandes. Les formes ci-dessous
+// recopient I5 (et I2 pour `passages`, `reglages`, `journal`). Les lectures passent par
+// `toAutoState()` / `toAutoReglages()` / `toAutoJournal()` : un champ manquant ou mal formé
+// donne une valeur vide, jamais une exception dans la page.
+
+/** Statuts vus dans `etat.json` (I2) — une valeur inconnue est gardée telle quelle. */
+export type AutoStatut = 'en_cours' | 'fini' | 'refuse' | 'echec' | 'limite' | 'auth' | 'manque';
+
+/** Un passage de nuit (I2 `etat --json`). */
+export interface AutoPassage {
+  tache: string; date: string; phase: string; statut: AutoStatut | string; session_id: string;
+  debut: string; fin: string; pr: string[];
+  /** v3 (I8) : issues ouvertes (dépôt racine) ; `[]` pour un ancien passage. */
+  issues: string[];
+  detail: string;
+  /** Identifiant `AAAA-MM-JJ-<tache>[-essai]`, celui du journal. */
+  passage: string;
+}
+
+export interface AutoPause { by: string; at: string; reason: string; }
+
+/** Une ligne du calendrier (I2) : `tache` et `cibles` nulles ensemble ⇒ pas de passage ce jour. */
+export interface AutoJour { jour: number; tache: string | null; cibles: string | null; }
+
+export interface AutoRotation { tache: string; n: number; position: number; total: number; prochaines: string[]; }
+
+/** I10 : planification posée par `auto.sh planifier` ; `null` ⇒ pas encore installée. */
+export interface AutoPlanification {
+  lancer: string; rattraper: string; fin: string; fin_rattrapage: string;
+  duree_manuelle_min: number | null; unite_demande: boolean | null; at: string;
+}
+/** I10 : réglages du relais (`relais.conf`, sans la surcharge éventuelle de l'unité). */
+export interface AutoRelaisReglages {
+  plage: string; limite_jour: number | null; session_min: number | null; scrutation_s: number | null;
+  essai: boolean | null; propose_jours: number | null; propose_couts: string[]; label_decide: string; sources: string[];
+}
+
+/** I2 `reglages --json` sans `pause` ni `pause_journal` (I5). */
+export interface AutoReglages {
+  calendrier: { source: 'depot' | 'reglage' | string; jours: AutoJour[]; taches: string[] };
+  apps: string[];
+  cibles_fixes: string[];
+  exclus: string[];
+  rotations: AutoRotation[];
+  /** v3 (I10). */
+  planification: AutoPlanification | null;
+  relais: AutoRelaisReglages;
+}
+
+export interface AutoJeton { present: boolean; depose_le: string | null; }
+export type AutoJetonCible = 'nuits' | 'relais';
+
+export type AutoDemandeType = 'lancer' | 'rattraper' | 'verifier' | 'verifier-relais';
+export interface AutoDemande {
+  id: string; type: AutoDemandeType | string; tache: string | null; by: string; at: string;
+  etat: 'en_attente' | 'en_cours' | string;
+}
+/** `A/demande-resultat.json` (I3), rendu tel quel par I5. */
+export interface AutoDemandeResultat {
+  id: string; type: AutoDemandeType | string; tache: string | null; by: string; at: string;
+  debut: string; fin: string; code: number | null; sortie: string;
+}
+
+/** `GET /auto` (I5), après `toAutoState()`. */
+export interface AutoState {
+  pause: AutoPause | null;
+  passages: AutoPassage[];
+  reglages: AutoReglages;
+  pause_journal: string[];
+  jetons: Record<AutoJetonCible, AutoJeton>;
+  demande: AutoDemande | null;
+  derniere_demande: AutoDemandeResultat | null;
+  consommateur: string;
+}
+
+/** `GET /auto/passages/<id>/journal` (I2). */
+export interface AutoJournal { passage: string; lignes: string[]; tronque: boolean; }
+
+/** Longueur maximale de la raison d'une pause (I1, I5). */
+export const AUTO_REASON_MAX = 200;
+/** Bornes de `n` du journal (I5). */
+export const AUTO_JOURNAL_MAX = 2000;
+/** Bornes de `rotation:N` (I2). */
+export const AUTO_ROTATION_MIN = 1;
+export const AUTO_ROTATION_MAX = 5;
+
+function textList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+function intOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isInteger(v) ? v : null;
+}
+
+export function toAutoPause(raw: unknown): AutoPause | null {
+  if (!isObj(raw)) return null;
+  return { by: text(raw['by']), at: text(raw['at']), reason: text(raw['reason']) };
+}
+
+export function toAutoPassage(raw: unknown): AutoPassage | null {
+  if (!isObj(raw)) return null;
+  return {
+    tache: text(raw['tache']), date: text(raw['date']), phase: text(raw['phase']), statut: text(raw['statut']),
+    session_id: text(raw['session_id']), debut: text(raw['debut']), fin: text(raw['fin']),
+    pr: strList(raw['pr']), issues: strList(raw['issues']), detail: text(raw['detail']), passage: text(raw['passage']),
+  };
+}
+
+/** Toujours sept jours, du lundi (1) au dimanche (7) : un jour absent est « pas de passage ». */
+export function toAutoJours(raw: unknown): AutoJour[] {
+  const byDay = new Map<number, AutoJour>();
+  for (const j of Array.isArray(raw) ? raw : []) {
+    if (!isObj(j)) continue;
+    const jour = intOrNull(j['jour']);
+    if (jour === null || jour < 1 || jour > 7 || byDay.has(jour)) continue;
+    const tache = strOrNull(j['tache']), cibles = strOrNull(j['cibles']);
+    byDay.set(jour, tache && cibles ? { jour, tache, cibles } : { jour, tache: null, cibles: null });
+  }
+  return [1, 2, 3, 4, 5, 6, 7].map(jour => byDay.get(jour) ?? { jour, tache: null, cibles: null });
+}
+
+function boolOrNull(v: unknown): boolean | null { return typeof v === 'boolean' ? v : null; }
+function numOrNull(v: unknown): number | null { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+
+export function toAutoPlanification(raw: unknown): AutoPlanification | null {
+  if (!isObj(raw)) return null;
+  return {
+    lancer: text(raw['lancer']), rattraper: text(raw['rattraper']), fin: text(raw['fin']),
+    fin_rattrapage: text(raw['fin_rattrapage']), duree_manuelle_min: numOrNull(raw['duree_manuelle_min']),
+    unite_demande: boolOrNull(raw['unite_demande']), at: text(raw['at']),
+  };
+}
+
+export function toAutoRelaisReglages(raw: unknown): AutoRelaisReglages {
+  const o = obj(raw);
+  return {
+    plage: text(o['plage']), limite_jour: numOrNull(o['limite_jour']), session_min: numOrNull(o['session_min']),
+    scrutation_s: numOrNull(o['scrutation_s']), essai: boolOrNull(o['essai']), propose_jours: numOrNull(o['propose_jours']),
+    propose_couts: strList(o['propose_couts']), label_decide: text(o['label_decide']), sources: strList(o['sources']),
+  };
+}
+
+export function toAutoReglages(raw: unknown): AutoReglages {
+  const o = obj(raw);
+  const cal = obj(o['calendrier']);
+  return {
+    calendrier: { source: text(cal['source']) || 'depot', jours: toAutoJours(cal['jours']), taches: strList(cal['taches']) },
+    apps: strList(o['apps']),
+    cibles_fixes: strList(o['cibles_fixes']),
+    exclus: strList(o['exclus']),
+    rotations: (Array.isArray(o['rotations']) ? o['rotations'] : []).filter(isObj).map(r => ({
+      tache: text(r['tache']), n: count(r['n']), position: count(r['position']), total: count(r['total']),
+      prochaines: strList(r['prochaines']),
+    })),
+    planification: toAutoPlanification(o['planification']),
+    relais: toAutoRelaisReglages(o['relais']),
+  };
+}
+
+function toAutoJeton(raw: unknown): AutoJeton {
+  const o = obj(raw);
+  return { present: o['present'] === true, depose_le: strOrNull(o['depose_le']) };
+}
+
+export function toAutoDemande(raw: unknown): AutoDemande | null {
+  if (!isObj(raw)) return null;
+  return {
+    id: text(raw['id']), type: text(raw['type']), tache: strOrNull(raw['tache']), by: text(raw['by']),
+    at: text(raw['at']), etat: text(raw['etat']),
+  };
+}
+
+export function toAutoDemandeResultat(raw: unknown): AutoDemandeResultat | null {
+  if (!isObj(raw)) return null;
+  return {
+    id: text(raw['id']), type: text(raw['type']), tache: strOrNull(raw['tache']), by: text(raw['by']),
+    at: text(raw['at']), debut: text(raw['debut']), fin: text(raw['fin']), code: intOrNull(raw['code']),
+    sortie: text(raw['sortie']),
+  };
+}
+
+/** `GET /auto` normalisé. */
+export function toAutoState(raw: unknown): AutoState {
+  const o = obj(raw);
+  const jetons = obj(o['jetons']);
+  return {
+    pause: toAutoPause(o['pause']),
+    passages: (Array.isArray(o['passages']) ? o['passages'] : []).map(toAutoPassage)
+      .filter((p): p is AutoPassage => p !== null),
+    reglages: toAutoReglages(o['reglages']),
+    pause_journal: textList(o['pause_journal']),
+    jetons: { nuits: toAutoJeton(jetons['nuits']), relais: toAutoJeton(jetons['relais']) },
+    demande: toAutoDemande(o['demande']),
+    derniere_demande: toAutoDemandeResultat(o['derniere_demande']),
+    consommateur: text(o['consommateur']) || 'inconnu',
+  };
+}
+
+// ── Prompts (I7, v3) ──
+
+export type AutoFamille = 'nuits' | 'relais';
+export type AutoPromptRole = 'commun' | 'tache' | 'suite' | 'correction' | 'reprise'
+  | 'relais-commun' | 'relais-source' | 'relais-correction';
+export interface AutoMarqueur { nom: string; sens: string; }
+export interface AutoPrompt {
+  nom: string; famille: AutoFamille | string; role: AutoPromptRole | string; tache: string | null;
+  source_relais: string | null; origine: 'depot' | 'reglage' | string; texte: string; texte_depot: string;
+  marqueurs: string[]; modifie_le: string | null; par: string | null;
+}
+/** `GET /auto/prompts` (et réponse de PUT/DELETE), après `toAutoPrompts()`. */
+export interface AutoPrompts { marqueurs: Record<AutoFamille, AutoMarqueur[]>; prompts: AutoPrompt[]; }
+
+/** Longueur maximale d'un prompt (I7). */
+export const AUTO_PROMPT_MAX = 60_000;
+
+function toMarqueurs(v: unknown): AutoMarqueur[] {
+  return (Array.isArray(v) ? v : []).filter(isObj).filter(m => typeof m['nom'] === 'string' && m['nom'] !== '')
+    .map(m => ({ nom: text(m['nom']), sens: text(m['sens']) }));
+}
+
+export function toAutoPrompts(raw: unknown): AutoPrompts {
+  const o = obj(raw);
+  const m = obj(o['marqueurs']);
+  return {
+    marqueurs: { nuits: toMarqueurs(m['nuits']), relais: toMarqueurs(m['relais']) },
+    prompts: (Array.isArray(o['prompts']) ? o['prompts'] : []).filter(isObj)
+      .filter(p => typeof p['nom'] === 'string' && p['nom'] !== '')
+      .map(p => ({
+        nom: text(p['nom']), famille: text(p['famille']), role: text(p['role']), tache: strOrNull(p['tache']),
+        source_relais: strOrNull(p['source_relais']), origine: text(p['origine']) || 'depot', texte: text(p['texte']),
+        texte_depot: text(p['texte_depot']), marqueurs: strList(p['marqueurs']), modifie_le: strOrNull(p['modifie_le']),
+        par: strOrNull(p['par']),
+      })),
+  };
+}
+
+export function toAutoJournal(raw: unknown): AutoJournal {
+  const o = obj(raw);
+  return { passage: text(o['passage']), lignes: textList(o['lignes']), tronque: o['tronque'] === true };
+}
+
 // ── Client ────────────────────────────────────────────────────────────────────
 
 export interface EngineRequest {
@@ -1223,6 +1642,78 @@ export class EngineClient {
     const body: ModuleInstallRequest = moduleRequestBody(req.modules, req.reinstall, req.with_deps);
     if (req.settings && Object.keys(req.settings).length) body.settings = req.settings;
     return this.call('POST', '/modules/install', body);
+  }
+
+  // Relais (chantier « relais », I2) — superutilisateur seulement ; c'est le moteur qui refuse.
+  delegations(): Observable<Delegations> { return this.call('GET', '/delegations'); }
+  /** Corps vide (I2). */
+  delegationAdd(app: string, uid: string): Observable<DelegationAdded> {
+    return this.call('PUT', `/delegations/${seg(app)}/${seg(uid)}`);
+  }
+  delegationRemove(app: string, uid: string): Observable<DelegationRemoved> {
+    return this.call('DELETE', `/delegations/${seg(app)}/${seg(uid)}`);
+  }
+  /** Type de retour `unknown` à dessein : passer par `toRelaisState()`. */
+  relais(): Observable<unknown> { return this.call('GET', '/relais'); }
+  /** Raison facultative (≤ 200 caractères) ; sans raison, le corps est `{}`. */
+  relaisStop(reason?: string | null): Observable<RelaisStopped> {
+    const r = (reason ?? '').trim().slice(0, RELAIS_REASON_MAX);
+    return this.call('POST', '/relais/stop', r ? { reason: r } : {});
+  }
+  relaisResume(): Observable<{ suspended: null }> { return this.call('POST', '/relais/resume'); }
+  relaisObserve(): Observable<RelaisObserve> { return this.call('POST', '/relais/observe'); }
+  /** Campagne (relais-campagne, I1) : corps à construire par `campaignBody()` (`campagne.ts`). */
+  relaisCampaign(body: CampaignBody): Observable<CampaignStarted> { return this.call('POST', '/relais/campaign', body); }
+  relaisCampaignStop(mode: CampaignStopMode): Observable<CampaignStopped> {
+    return this.call('POST', '/relais/campaign/stop', { mode });
+  }
+
+  // Nuits (chantier « automatisation-ui », I5) — superutilisateur seulement ; c'est le moteur qui refuse.
+  /** Type de retour `unknown` à dessein : passer par `toAutoState()`. */
+  auto(): Observable<unknown> { return this.call('GET', '/auto'); }
+  /** `n` borné à 1..2000 (I5) ; sans `n`, le défaut du moteur (400). À passer par `toAutoJournal()`. */
+  autoJournal(passage: string, n?: number): Observable<unknown> {
+    const params = typeof n === 'number' && Number.isFinite(n)
+      ? { n: String(Math.min(AUTO_JOURNAL_MAX, Math.max(1, Math.floor(n)))) } : undefined;
+    return this.call('GET', `/auto/passages/${seg(passage)}/journal`, undefined, params);
+  }
+  /** Raison facultative (≤ 200) ; sans raison, le corps est `{}`. Déjà en pause ⇒ la pause existante. */
+  autoPause(reason?: string | null): Observable<{ pause: AutoPause }> {
+    const r = (reason ?? '').trim().slice(0, AUTO_REASON_MAX);
+    return this.call('PUT', '/auto/pause', r ? { reason: r } : {});
+  }
+  autoResume(): Observable<{ pause: null }> { return this.call('DELETE', '/auto/pause'); }
+  /** Les sept jours, tels quels. Rend les réglages (à passer par `toAutoReglages()`). */
+  autoCalendar(jours: AutoJour[]): Observable<unknown> {
+    return this.call('PUT', '/auto/calendrier', { jours: jours.map(j => ({ jour: j.jour, tache: j.tache, cibles: j.cibles })) });
+  }
+  /** Retour au calendrier du dépôt. */
+  autoCalendarReset(): Observable<unknown> { return this.call('DELETE', '/auto/calendrier'); }
+  autoExclus(apps: string[]): Observable<unknown> { return this.call('PUT', '/auto/exclus', { apps: [...apps] }); }
+  /** Place la prochaine app de la rotation de `tache`. */
+  autoRotation(tache: string, app: string): Observable<unknown> {
+    return this.call('PUT', `/auto/rotation/${seg(tache)}`, { app });
+  }
+  /**
+   * Dépôt d'un jeton Claude — ÉCRITURE SEULE : le jeton part une fois, dans le corps, et n'est
+   * gardé nulle part par ce client ; la réponse n'en contient aucun.
+   */
+  autoToken(cible: AutoJetonCible, token: string): Observable<{ cible: AutoJetonCible; present: true; depose_le: string }> {
+    return this.call('PUT', `/auto/jetons/${seg(cible)}`, { token: token.trim() });
+  }
+  /** I7 : prompts des tâches planifiées et du relais. À passer par `toAutoPrompts()`. */
+  autoPrompts(): Observable<unknown> { return this.call('GET', '/auto/prompts'); }
+  /** Texte effectif d'un prompt (tel quel) ; rend la liste (à passer par `toAutoPrompts()`). */
+  autoPromptSave(nom: string, texte: string): Observable<unknown> {
+    return this.call('PUT', `/auto/prompts/${seg(nom)}`, { texte });
+  }
+  /** Revenir au texte du dépôt. */
+  autoPromptReset(nom: string): Observable<unknown> { return this.call('DELETE', `/auto/prompts/${seg(nom)}`); }
+  /** `tache` n'est envoyée que pour `lancer`, et seulement si elle est donnée. */
+  autoRequest(type: AutoDemandeType, tache?: string | null): Observable<{ demande: AutoDemande }> {
+    const body: { type: AutoDemandeType; tache?: string } = { type };
+    if (type === 'lancer' && tache) body.tache = tache;
+    return this.call('POST', '/auto/demandes', body);
   }
 
   // §4

@@ -1,0 +1,227 @@
+<div class="rl-page" [class.page]="!embedded">
+  @if (embedded) {
+    <h2 id="rl-title" class="rl-embedded-title">Développeur IA — délégations et état</h2>
+    <p class="pj-hint rl-embedded-intro">Le développeur IA (compte « relais ») reprend le travail des tâches planifiées sur les projets qui lui sont délégués : il modifie, teste, montre son essai et ouvre une PR. La mise en service reste votre fusion.</p>
+  } @else {
+    <div class="page-header">
+      <h1 id="rl-title">Relais</h1>
+      <p>L'agent « relais » reprend le travail des nuits sur les projets qui lui sont délégués : il modifie, teste, montre son essai et ouvre une PR. La mise en service reste votre fusion.</p>
+    </div>
+  }
+
+  <section class="pj" aria-labelledby="rl-title">
+
+    <!-- ── Suspension ───────────────────────────────────────────────────── -->
+    @if (suspended(); as s) {
+      <div class="pj-card rl-suspended" role="status" data-testid="relais-suspended">
+        <h2>Relais suspendu par {{ s.by || '—' }}@if (s.at) { le {{ s.at | date: dateFormat }}}</h2>
+        @if (s.reason) { <p class="pj-hint">Raison : {{ s.reason }}</p> }
+        <p class="pj-hint">Tant que la suspension dure, aucune délégation n'a d'effet.</p>
+        @if (stopMessage()) { <p class="pj-success">{{ stopMessage() }}</p> }
+        @if (resumeError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
+        <div class="pj-row">
+          <button type="button" class="btn-primary" (click)="resume()" [disabled]="resumeBusy()" data-testid="relais-resume">
+            {{ resumeBusy() ? 'Reprise…' : 'Reprendre' }}
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- ── État de l'orchestrateur ─────────────────────────────────────── -->
+    <div class="pj-card" data-testid="relais-state">
+      <div class="pj-row rl-card-head">
+        <h2>État</h2>
+        <button type="button" class="btn-secondary" (click)="refreshState()">Actualiser</button>
+      </div>
+
+      @if (!stateLoaded()) {
+        <div class="pj-state">Chargement…</div>
+      } @else if (stateError() && !state()) {
+        <p class="pj-error" role="alert">{{ stateError()!.detail }}</p>
+      } @else if (state(); as st) {
+        @if (stateError(); as e) { <p class="pj-warn-text" role="alert">Dernière relecture en échec : {{ e.detail }}</p> }
+
+        @if (st.orchestrator; as o) {
+          @if (stale(); as n) {
+            <p class="pj-warn-text" data-testid="relais-stale">État non mis à jour depuis {{ n }} min.</p>
+          }
+          <dl class="pj-dl">
+            <dt>Mode</dt>
+            <dd>
+              <span class="pj-badge" [class]="toneClass(modeLabel(o.mode).tone)">{{ modeLabel(o.mode).label }}</span>
+              @if (o.raison_mode) { <span class="rl-inline">{{ o.raison_mode }}</span> }
+            </dd>
+            <dt>Aujourd'hui</dt>
+            <dd>{{ o.faits_aujourdhui }} / {{ o.limite_jour }} élément(s) traité(s)</dd>
+            @if (o.updated_at) {
+              <dt>Mis à jour</dt>
+              <dd>{{ o.updated_at | date: dateFormat }}</dd>
+            }
+          </dl>
+
+          <h3>En cours</h3>
+          @if (o.en_cours; as c) {
+            <div class="pj-job" data-testid="relais-current">
+              <div class="pj-job-head">
+                <strong class="rl-break">{{ c.titre || c.id }}</strong>
+                <span class="pj-badge">{{ c.app }}</span>
+                <span class="pj-badge pj-warn">{{ stepLabel(c.etape) }}</span>
+              </div>
+              <span class="pj-hint">@if (c.depuis) { Depuis le {{ c.depuis | date: dateFormat }}. }Identifiant : <code>{{ c.id }}</code></span>
+              @if (c.pr_url) {
+                @if (isPrUrl(c.pr_url)) {
+                  <a class="rl-link" [href]="c.pr_url" target="_blank" rel="noopener noreferrer">Voir la PR</a>
+                } @else {
+                  <span class="pj-hint rl-break">PR : {{ c.pr_url }}</span>
+                }
+              }
+            </div>
+          } @else {
+            <p class="pj-hint">Aucun élément en cours.</p>
+          }
+
+          <h3>File ({{ o.file.length }})</h3>
+          @if (o.file.length) {
+            <ol class="pj-list rl-queue" data-testid="relais-queue">
+              @for (i of o.file; track i.id) {
+                <li>
+                  <div class="pj-item-main">
+                    <span class="pj-item-name">{{ i.titre || i.id }}</span>
+                    <span class="pj-meta">
+                      <span class="pj-badge">{{ i.app }}</span>
+                      <span>{{ sourceLabel(i.source) }}</span>
+                      @if (i.depuis) { <span>depuis le {{ i.depuis | date: dateFormat }}</span> }
+                    </span>
+                  </div>
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="pj-hint">La file est vide.</p>
+          }
+
+          <h3>Dernier échec</h3>
+          @if (o.dernier_echec; as f) {
+            <div class="pj-job pj-ko" data-testid="relais-failure">
+              <div class="pj-job-head">
+                <strong class="rl-break">{{ f.titre || f.id }}</strong>
+                <span class="pj-badge">{{ f.app }}</span>
+                <span class="pj-badge pj-ko">{{ stepLabel(f.etape) }}</span>
+              </div>
+              <span class="rl-break">{{ f.raison }}</span>
+              @if (f.at) { <span class="pj-hint">Le {{ f.at | date: dateFormat }}.</span> }
+            </div>
+          } @else {
+            <p class="pj-hint">Aucun.</p>
+          }
+        } @else {
+          <p class="pj-state" data-testid="relais-orchestrator-off">Orchestrateur arrêté ou jamais lancé</p>
+        }
+
+        <!-- ── Espace du relais et observation ─────────────────────────── -->
+        <h3>Espace de travail{{ st.workspace.uid ? ' de ' + st.workspace.uid : '' }}</h3>
+        @if (st.workspace.open) {
+          <div class="pj-row">
+            <span class="pj-badge pj-ok">ouvert{{ st.workspace.app ? ' sur ' + st.workspace.app : '' }}</span>
+            <button type="button" class="btn-secondary" (click)="observe()" [disabled]="observeBusy()" data-testid="relais-observe">
+              {{ observeBusy() ? 'Ouverture…' : 'Observer' }}
+            </button>
+          </div>
+          <p class="pj-hint">Ouvre l'espace du relais dans un nouvel onglet, en observateur.</p>
+        } @else {
+          <p class="pj-hint">Fermé.</p>
+        }
+        @if (observeError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
+        @if (observeMessage()) { <p class="pj-error" role="alert">{{ observeMessage() }}</p> }
+      }
+    </div>
+
+    <!-- ── Délégations ─────────────────────────────────────────────────── -->
+    <div class="pj-card" data-testid="relais-delegations">
+      <h2>Délégations</h2>
+      <p class="pj-hint">Un projet délégué peut être modifié, testé et essayé par le délégué ; jamais déployé. Seuls les projets de déploiement se délèguent.</p>
+
+      @if (!delegLoaded()) {
+        <div class="pj-state">Chargement…</div>
+      } @else if (delegError(); as e) {
+        <p class="pj-error" role="alert">{{ e.detail }}</p>
+        <div><button type="button" class="btn-secondary" (click)="loadDelegations()">Réessayer</button></div>
+      } @else {
+        @if (delegations().length) {
+          <ul class="pj-list" #delegList tabindex="-1">
+            @for (d of delegations(); track d.app + ':' + d.delegate) {
+              <li>
+                <div class="pj-item-main">
+                  <span class="pj-item-name">{{ d.app }}</span>
+                  <span class="pj-meta"><span>délégué à <strong>{{ d.delegate }}</strong></span><span>propriétaire : {{ d.owner }}</span></span>
+                </div>
+                <button type="button" class="pj-danger" #rm
+                        [disabled]="removeBusy() === d.app + ':' + d.delegate"
+                        (click)="askRemove(d, rm, delegList)">
+                  {{ removeBusy() === d.app + ':' + d.delegate ? 'Retrait…' : 'Retirer' }}
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="pj-state">Aucune délégation.</p>
+        }
+        @if (removeMessage()) { <p class="pj-success" role="status">{{ removeMessage() }}</p> }
+        @if (removeError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
+      }
+
+      <form class="pj-form rl-add" (submit)="$event.preventDefault(); add()">
+        <h3>Ajouter une délégation</h3>
+        @if (choicesError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
+        <div class="pj-row rl-add-row">
+          <label class="pj-fld">
+            <span>Projet</span>
+            <select #app (change)="newApp.set(app.value)" data-testid="relais-add-app">
+              @for (p of projects(); track p.name) {
+                <option [value]="p.name" [selected]="newApp() === p.name">{{ p.name }} ({{ p.owner }})</option>
+              } @empty {
+                <option value="" disabled selected>aucun projet de déploiement</option>
+              }
+            </select>
+          </label>
+          <label class="pj-fld">
+            <span>Délégué</span>
+            <select #uid (change)="newUid.set(uid.value)" data-testid="relais-add-uid">
+              @for (d of devs(); track d.uid) {
+                <option [value]="d.uid" [selected]="newUid() === d.uid">{{ devLabel(d) }}</option>
+              } @empty {
+                <option value="" disabled selected>aucun développeur inscrit</option>
+              }
+            </select>
+          </label>
+          <button type="submit" class="btn-primary" [disabled]="addBusy() || !newApp() || !newUid()" data-testid="relais-add">
+            {{ addBusy() ? 'Ajout…' : 'Déléguer' }}
+          </button>
+        </div>
+        @if (addMessage()) { <p class="pj-success" role="status">{{ addMessage() }}</p> }
+        @if (addError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
+      </form>
+    </div>
+
+    <!-- ── Arrêt immédiat ──────────────────────────────────────────────── -->
+    @if (!suspended()) {
+      <div class="pj-card rl-stop-card" data-testid="relais-stop-card">
+        <h2>Arrêt immédiat</h2>
+        <p class="pj-hint">Interrompt le relais en moins de dix secondes : session tuée, espaces des délégués fermés, adresses d'essai arrêtées. Les délégations sont gardées et reprennent effet avec « Reprendre ».</p>
+        <label class="pj-fld">
+          <span>Raison (facultative)</span>
+          <input type="text" #reason [value]="stopReason()" (input)="setReason(reason.value)" [attr.maxlength]="reasonMax" autocomplete="off">
+        </label>
+        @if (stopMessage()) { <p class="pj-success">{{ stopMessage() }}</p> }
+        @if (stopError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
+        <div class="pj-row">
+          <button type="button" class="rl-stop" #stopBtn (click)="askStop(stopBtn)" [disabled]="stopBusy()" data-testid="relais-stop">
+            {{ stopBusy() ? 'Arrêt…' : 'Arrêter le relais' }}
+          </button>
+        </div>
+      </div>
+    }
+  </section>
+
+  <app-confirm />
+</div>

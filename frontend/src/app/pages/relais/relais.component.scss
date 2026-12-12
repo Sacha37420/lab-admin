@@ -1,0 +1,35 @@
+// Page « Relais » — tokens de styles.scss uniquement (aucune couleur en dur).
+.rl-page { max-width: 1100px; }
+
+.rl-card-head { justify-content: space-between; }
+.rl-inline { margin-left: var(--space-2); }
+.rl-break { overflow-wrap: anywhere; }
+.rl-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+
+.rl-queue { padding-left: 0; }
+
+.rl-suspended { border-color: var(--danger); background: var(--danger-tint); }
+
+.rl-add { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.rl-add-row { align-items: flex-end; }
+
+.rl-stop-card { border-color: var(--danger); }
+.rl-stop {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; min-width: 44px; padding: 0 var(--space-5);
+  border: 1px solid var(--danger); border-radius: var(--radius-sm);
+  background: var(--danger); color: var(--accent-on);
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+  &:hover:not(:disabled) { filter: brightness(0.92); }
+  &:focus-visible { outline: 3px solid var(--danger-tint); outline-offset: 2px; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+
+@media (max-width: 899px) {
+  .rl-add-row > .btn-primary { width: 100%; }
+  .pj-dl { grid-template-columns: 1fr; }
+}
+
+// Onglet « Relais » de /automatisation (chantier automatisation-ui).
+.rl-embedded-title { font-size: var(--text-xl); font-weight: 700; color: var(--text); margin-bottom: var(--space-2); }
+.rl-embedded-intro { margin-bottom: var(--space-4); }
