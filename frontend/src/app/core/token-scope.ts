@@ -14,6 +14,9 @@ export function carriesToken(url: string, bases: readonly string[], pageOrigin: 
                              exact: readonly string[] = []): boolean {
   const target = parse(url, pageOrigin);
   if (!target || target.username || target.password) return false;
+  // Un espace de travail (`/ws/…`) ne reçoit JAMAIS le jeton, quelle que soit la liste : défense en
+  // profondeur si une base sans chemin (port local) ou mal configurée couvrait l'origine du lab.
+  if (target.pathname === '/ws' || target.pathname.startsWith('/ws/')) return false;
   // Chemins EXACTS (oauth-hub, contrat modal-ia I6) : même origine, même chemin, rien de plus.
   for (const e of exact) {
     const x = parse(e, pageOrigin);

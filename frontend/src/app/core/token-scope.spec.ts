@@ -66,3 +66,13 @@ test('ports locaux (sans domaine) : une base sans chemin couvre son origine, pas
   assert.equal(ok('http://192.168.1.10:8093/api/files/', bases, origin), false);
   assert.equal(ok('http://192.168.1.10:4201/assets/env.js', bases, origin), false);
 });
+
+test("/ws/ ne reçoit jamais le jeton, même sous une base qui couvre toute l'origine", () => {
+  for (const bases of [BASES, ['https://lab.example.org'], ['https://lab.example.org/']]) {
+    for (const url of ['/ws/hassan/_chat/api/modal-key', '/ws/hassan/_chat/api/app-builder-token',
+                       'https://lab.example.org/ws/hassan/', '/ws', '/mcp/api/../../ws/hassan/']) {
+      assert.equal(carriesToken(url, bases, ORIGIN), false, `${url} sous ${bases}`);
+    }
+  }
+  assert.equal(carriesToken('https://lab.example.org/mcp/api/me', ['https://lab.example.org'], ORIGIN), true);
+});
