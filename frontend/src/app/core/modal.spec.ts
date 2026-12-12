@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { carriesToken } from './token-scope';
 import {
   costLabel, endpointOf, handoffBody, hubLinks, readAi, readHandoff, readKeyResponse, readKeys,
-  readWorkspace, workspaceModalUrl, workspaceModel, ModalKey,
+  readWorkspace, workspaceModalUrl, workspaceModel, hubAiError, ModalKey,
 } from './modal.client';
+import { manageHref, readAiError } from '../shared/lab-ai/lab-ai';
 
 const ORIGIN = 'https://lab.example.org';
 const BASES = ['https://lab.example.org/lab-admin-api', 'https://lab.example.org/mcp/api'];
@@ -103,4 +104,39 @@ test('état de l\'espace et issue de la remise (I6)', () => {
   for (const [s, b] of [[400, { error: 'invalid', field: 'key_id' }], [403, { error: 'origin' }], [201, {}],
     [502, null], [0, null]] as const)
     assert.deepEqual(readHandoff(s, b), { kind: 'failed' });
+});
+
+test('v7.1 : refus d\'oauth-hub rendu par <app-ai-error>, texte et lien selon l\'état', () => {
+  const cases: [string | null, string, string][] = [
+    [null, 'n\'est pas activée', 'Activer l\'IA de cette application'],
+    ['building', 'en cours de construction', 'Suivre la construction'],
+    ['error', 'a échoué', 'Voir l\'erreur et relancer'],
+    ['stopping', 'en cours d\'arrêt', 'Voir « Mes IA »'],
+    ['outdated', 'doit être mise à jour', 'Mettre à jour l\'IA'],
+    ['ready', 'n\'est pas activée', 'Activer l\'IA de cette application'],     // hors liste ⇒ comme null
+    ['constructor', 'n\'est pas activée', 'Activer l\'IA de cette application'],
+  ];
+  for (const [state, text, label] of cases) {
+    const out = readKeyResponse(409, { code: 'not_ready', state });
+    const body = hubAiError(out, 'lab-workspace');
+    assert.ok(body, String(state));
+    assert.equal(body!.code, 'ai_not_ready');
+    assert.match(body!.detail, new RegExp(text));
+    assert.equal(body!.manage_label, label);
+    assert.equal(body!.manage_url, '/oauth-hub/ai?app=lab-workspace');
+    const parsed = readAiError(body);
+    assert.ok(parsed);
+    assert.equal(parsed!.manage_label, label);
+    assert.equal(manageHref(parsed!.manage_url, ORIGIN), `${ORIGIN}/oauth-hub/ai?app=lab-workspace`);
+  }
+  assert.equal(hubAiError(readKeyResponse(409, { code: 'not_ready', state: 'building' }), 'lab-workspace')!.state, 'building');
+});
+
+test('v7 : budget ⇒ « Mes clés » ; autres refus ⇒ rien (message propre de l\'écran)', () => {
+  const b = hubAiError(readKeyResponse(409, { code: 'budget_reached' }), 'lab-workspace');
+  assert.equal(b!.code, 'ai_budget');
+  assert.equal(b!.manage_label, 'Voir ma consommation Modal');
+  assert.equal(manageHref(readAiError(b)!.manage_url, ORIGIN), `${ORIGIN}/oauth-hub/keys`);
+  for (const [st, body] of [[403, {}], [500, null], [200, { key_id: '' }], [0, null]] as [number, unknown][])
+    assert.equal(hubAiError(readKeyResponse(st, body), 'lab-workspace'), null);
 });

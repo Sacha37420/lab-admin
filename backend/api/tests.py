@@ -26,15 +26,18 @@ Les identités sont posées par ``force_authenticate`` sur un vrai
 """
 from __future__ import annotations
 
+import hashlib
+import importlib
 import os
 import shutil
 import tempfile
 import time
+from pathlib import Path
 from unittest import mock
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import URLPattern
 from rest_framework.test import APIClient
 
@@ -655,10 +658,8 @@ class UnknownSigningKeyTests(TestCase):
 
 class LabWorkspaceDefinitionTests(TestCase):
     """Contrat modal-ia I6 : lab-admin enregistre la définition `lab-workspace` auprès d'oauth-hub
-    (`manage.py enregistrer_ia`) et n'appelle jamais l'IA lui-même. Aucun appel réseau réel."""
-
-    LAB_AI_SHA256 = '96a25507ba9af0f5e3046d55ca89a3b89074a7573d8c61ad1ef43dd76a18f5e2'
-    ENREGISTRER_IA_SHA256 = 'e91196550655e9444449521e21be24ae5175da56d7d24c20a2dea1917553354b'
+    (`manage.py enregistrer_ia`) et n'appelle jamais l'IA lui-même. Aucun appel réseau réel.
+    L'identité des copies du gabarit est tenue par ``LabAIIdentiteTests`` (I3 v7)."""
 
     def _base(self):
         from django.conf import settings
@@ -668,20 +669,20 @@ class LabWorkspaceDefinitionTests(TestCase):
         import json
         with open(os.path.join(self._base(), 'lab-ai.json'), encoding='utf-8') as fh:
             d = json.load(fh)
-        self.assertEqual(set(d), {'version', 'provider', 'services'})
+        self.assertEqual(set(d), {'version', 'provider', 'title', 'services'})
         self.assertEqual((d['version'], d['provider']), (1, 'modal'))
+        # I1.4 v7 : nom lisible, 1 à 60 caractères, sans < ni >.
+        self.assertEqual(d['title'], 'Espace de travail (VS Code)')
+        self.assertTrue(1 <= len(d['title']) <= 60 and not set(d['title']) & set('<>'))
         self.assertEqual(len(d['services']), 1)
         svc = d['services'][0]
         self.assertEqual(set(svc), {'name', 'kind', 'model'})
         self.assertEqual((svc['name'], svc['kind']), ('chat', 'chat'))
         self.assertRegex(svc['model'], r'^[a-z0-9][a-z0-9.\-]{0,63}$')
 
-    def test_copies_identiques_au_gabarit(self):
-        import hashlib
-        for rel, sha in (('api/lab_ai.py', self.LAB_AI_SHA256),
-                         ('api/management/commands/enregistrer_ia.py', self.ENREGISTRER_IA_SHA256)):
-            with open(os.path.join(self._base(), rel), 'rb') as fh:
-                self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), sha, rel)
+    def test_delais_sous_le_timeout_de_gunicorn(self):
+        from django.conf import settings
+        self.assertLessEqual(settings.LAB_AI_WAIT_S + settings.LAB_AI_TIMEOUT_S, 110)
 
     def test_cmd_du_conteneur(self):
         with open(os.path.join(self._base(), 'Dockerfile'), encoding='utf-8') as fh:
@@ -723,3 +724,26 @@ class LabWorkspaceDefinitionTests(TestCase):
             call_command('enregistrer_ia', stdout=out)
         self.assertEqual(out.getvalue().strip(),
                          'IA : oauth-hub injoignable (ConnectionError), définition non enregistrée.')
+
+
+# ── Copies communes de l'IA du lab (contrat « modal-ia » I3 v7) ─────────────────
+# Classe recopiée telle quelle de `_templates/django-angular/backend/api/tests/test_lab_ai_identite.py`
+# (lab-admin n'a qu'un `api/tests.py`). Une nouvelle version vient du gabarit, avec ses constantes.
+LAB_AI_SHA256 = 'e0816306a0c5ee7862a80dbfe989874a5baadc64f3611d98df94c7c22c73e040'
+ENREGISTRER_IA_SHA256 = 'e91196550655e9444449521e21be24ae5175da56d7d24c20a2dea1917553354b'
+
+
+class LabAIIdentiteTests(SimpleTestCase):
+    def assertSha256(self, module, expected):
+        path = Path(importlib.import_module(module).__file__)
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(
+            actual, expected,
+            f'{path.name} diffère du gabarit du lab : recopier le fichier du gabarit, '
+            'jamais le modifier dans une app.')
+
+    def test_lab_ai_identique_au_gabarit(self):
+        self.assertSha256('api.lab_ai', LAB_AI_SHA256)
+
+    def test_enregistrer_ia_identique_au_gabarit(self):
+        self.assertSha256('api.management.commands.enregistrer_ia', ENREGISTRER_IA_SHA256)

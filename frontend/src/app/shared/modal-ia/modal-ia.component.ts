@@ -4,16 +4,17 @@ import { firstValueFrom } from 'rxjs';
 import { KeycloakService } from '../../core/keycloak.service';
 import { LAB_WORKSPACE_AI_APP, oauthHubApiUrl } from '../../core/env';
 import {
-  AiEntry, KeyEntry, MESSAGES, UID_RE, costLabel, handoffBody, hubLinks, readAi, readHandoff,
-  readKeyResponse, readKeys, readWorkspace, workspaceModalUrl, workspaceModel,
+  AiEntry, HubAiError, KeyEntry, MESSAGES, UID_RE, costLabel, handoffBody, hubAiError, hubLinks, readAi,
+  readHandoff, readKeyResponse, readKeys, readWorkspace, workspaceModalUrl, workspaceModel,
 } from '../../core/modal.client';
+import { AiErrorComponent } from '../lab-ai/ai-error.component';
 
 const REQ_TIMEOUT_MS = 15_000;
 
-type Notice = { tone: 'ok' | 'error' | 'info'; text: string; link?: 'ai' | 'keys' };
+type Notice = { tone: 'ok' | 'error' | 'info'; text: string; link?: 'ai' };
 
 /**
- * Carte « IA (Modal) » de la page Services (contrat modal-ia v5, I6).
+ * Carte « IA (Modal) » de la page Services (contrat modal-ia v5, I6 ; messages d'état v7.1).
  *
  * - LECTURE SEULE de `GET /api/keys/` et `GET /api/ai/` d'oauth-hub, avec le jeton de
  *   l'utilisateur (chemins exacts de `tokenExactUrls()`), et liens vers « Mes clés » et
@@ -29,6 +30,7 @@ type Notice = { tone: 'ok' | 'error' | 'info'; text: string; link?: 'ai' | 'keys
 @Component({
   selector: 'app-modal-ia',
   standalone: true,
+  imports: [AiErrorComponent],
   template: `
     <div class="services-grid svc-intro">
       @if (loading()) {
@@ -48,7 +50,7 @@ type Notice = { tone: 'ok' | 'error' | 'info'; text: string; link?: 'ai' | 'keys
             </div>
             <div class="svc-desc">
               @if (cost(k); as c) { Consommation du mois : {{ c }}. }
-              Chaque compte paie avec son propre compte {{ k.display_name }} ; réglez sa limite de dépense à 0 $ pour ne jamais dépasser le crédit gratuit.
+              Chaque compte paie avec son propre compte {{ k.display_name }} ; réglez sa limite de dépense au plus bas (0 $ si {{ k.display_name }} l'accepte) pour ne pas dépasser le crédit gratuit.
             </div>
             <div class="svc-url"><a class="svc-link" [href]="links.keys" target="_blank" rel="noopener">Mes clés ↗</a></div>
           </div>
@@ -79,9 +81,9 @@ type Notice = { tone: 'ok' | 'error' | 'info'; text: string; link?: 'ai' | 'keys
         <p [class]="n.tone === 'error' ? 'pj-error' : 'pj-hint'" [attr.role]="n.tone === 'error' ? 'alert' : 'status'">
           {{ n.text }}
           @if (n.link === 'ai') { <a [href]="links.ai" target="_blank" rel="noopener">Ouvrir « Mes IA » ↗</a> }
-          @if (n.link === 'keys') { <a [href]="links.keys" target="_blank" rel="noopener">Ouvrir « Mes clés » ↗</a> }
         </p>
       }
+      <app-ai-error [error]="aiError()" />
     </div>
   `,
 })
@@ -102,6 +104,8 @@ export class ModalIaComponent implements OnInit {
   model = signal<string | null>(null);
   busy = signal(false);
   notice = signal<Notice | null>(null);
+  /** Refus `not_ready` / `budget` d'oauth-hub, rendu par le composant commun (texte et lien selon l'état). */
+  aiError = signal<HubAiError | null>(null);
 
   ngOnInit(): void {
     this.links = hubLinks(this.oauthHubUrl, this.app);
@@ -150,6 +154,7 @@ export class ModalIaComponent implements OnInit {
     if (!hub) { this.notice.set({ tone: 'error', text: MESSAGES.keyFailed }); return; }
     this.busy.set(true);
     this.notice.set(null);
+    this.aiError.set(null);
     try {
       // 1. L'espace est-il ouvert dans ce navigateur, et déjà relié ? Avant toute demande de clé.
       const url = workspaceModalUrl(uid);
@@ -164,8 +169,8 @@ export class ModalIaComponent implements OnInit {
       if (!model) { this.notice.set({ tone: 'error', text: MESSAGES.noModel, link: 'ai' }); return; }
       const res = await this.post(`${hub}/api/ai/${this.app}/key`);
       const out = readKeyResponse(res.status, res.body);
-      if (out.kind === 'not_ready') { this.notice.set({ tone: 'error', text: MESSAGES.notReady, link: 'ai' }); return; }
-      if (out.kind === 'budget') { this.notice.set({ tone: 'error', text: MESSAGES.budget, link: 'keys' }); return; }
+      const refused = hubAiError(out, this.app);
+      if (refused) { this.aiError.set(refused); void this.load(); return; }
       if (out.kind === 'forbidden') { this.notice.set({ tone: 'error', text: MESSAGES.forbidden }); return; }
       if (out.kind !== 'ok') { this.notice.set({ tone: 'error', text: MESSAGES.keyFailed }); return; }
 

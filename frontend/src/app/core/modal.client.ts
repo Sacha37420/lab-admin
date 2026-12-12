@@ -7,7 +7,9 @@
  *  1. `GET /ws/<uid>/_chat/api/modal-key` (même origine, SANS `Authorization`) : l'espace est-il
  *     ouvert, et déjà relié ? Si non joignable : on s'arrête AVANT de demander la clé ;
  *  2. `POST <oauth-hub-api>/api/ai/lab-workspace/key` avec le jeton de l'utilisateur (azp
- *     `lab-admin`, chemin exact de `tokenExactUrls()`) ; `409 not_ready` ⇒ lien vers « Mes IA » ;
+ *     `lab-admin`, chemin exact de `tokenExactUrls()`) ; `409 not_ready` ⇒ message selon `state`
+ *     (contrat v7.1 : `building` pendant un job) et lien vers « Mes IA » ; `409 budget_reached` ⇒
+ *     lien vers « Mes clés » (`hubAiError`, rendu par `<app-ai-error>`) ;
  *  3. `POST /ws/<uid>/_chat/api/modal-key` `{endpoint_url, key_id, key_secret, model}`, même origine,
  *     SANS `Authorization` ;
  *  4. remise ≠ 201 (hors `409 already_set`) ⇒ `POST …/api/ai/lab-workspace/rotate` : la clé remise
@@ -171,11 +173,53 @@ export function readHandoff(status: number, body: unknown): HandoffOutcome {
   return { kind: 'failed' };
 }
 
+/**
+ * Corps d'erreur `ai_*` (forme `LabAIError.as_dict()`, contrat I3 v7) pour un refus d'oauth-hub
+ * sur la clé de l'espace : rendu par le composant commun `<app-ai-error>` (`shared/lab-ai/`).
+ *
+ * lab-admin n'a pas de vue d'IA (le navigateur parle directement à oauth-hub, I6) : il n'y a donc
+ * pas de backend pour lui rendre `detail`/`manage_label`. Cette table en est la **copie** pour
+ * l'espace de travail (mêmes états, mêmes textes de lien que la table d'I3 v7, « cette
+ * application » remplacé par « l'espace de travail ») — à tenir alignée sur `api/lab_ai.py`.
+ * `null` pour tout autre refus (l'écran garde alors son propre message).
+ */
+export interface HubAiError {
+  code: string;
+  detail: string;
+  state?: string;
+  manage_url: string;
+  manage_label: string;
+}
+
+const NOT_READY: Record<string, { detail: string; label: string }> = {
+  '': { detail: 'L\'IA de l\'espace de travail n\'est pas activée pour votre compte : activez-la dans « Mes IA », puis réessayez.',
+    label: 'Activer l\'IA de cette application' },
+  building: { detail: 'L\'IA de l\'espace de travail est en cours de construction dans votre compte Modal : réessayez dans quelques minutes.',
+    label: 'Suivre la construction' },
+  error: { detail: 'La construction de l\'IA de l\'espace de travail a échoué.', label: 'Voir l\'erreur et relancer' },
+  stopping: { detail: 'L\'IA de l\'espace de travail est en cours d\'arrêt.', label: 'Voir « Mes IA »' },
+  outdated: { detail: 'L\'IA de l\'espace de travail doit être mise à jour.', label: 'Mettre à jour l\'IA' },
+};
+
+export function hubAiError(out: KeyOutcome, app: string): HubAiError | null {
+  if (out.kind === 'budget') {
+    return { code: 'ai_budget', detail: MESSAGES.budget, manage_url: '/oauth-hub/keys',
+      manage_label: 'Voir ma consommation Modal' };
+  }
+  if (out.kind !== 'not_ready') return null;
+  const state = out.state && Object.prototype.hasOwnProperty.call(NOT_READY, out.state) && out.state !== ''
+    ? out.state : '';
+  const row = NOT_READY[state];
+  const body: HubAiError = { code: 'ai_not_ready', detail: row.detail,
+    manage_url: `/oauth-hub/ai?app=${encodeURIComponent(app)}`, manage_label: row.label };
+  if (state) body.state = state;
+  return body;
+}
+
 export const MESSAGES = {
   badUid: 'Votre identifiant ne permet pas d\'ouvrir un espace de travail du lab.',
   noWorkspace: 'Ouvrez d\'abord votre espace de travail (page d\'un projet, « Ouvrir l\'éditeur »), dans ce navigateur, puis réessayez.',
   alreadySet: 'Votre espace utilise déjà Modal.',
-  notReady: 'L\'IA de l\'espace de travail n\'est pas encore activée pour votre compte : activez-la dans « Mes IA » (oauth-hub), puis réessayez.',
   budget: 'Crédit Modal du mois presque épuisé : la clé n\'est plus remise jusqu\'au mois prochain.',
   forbidden: 'oauth-hub refuse cette demande pour votre compte.',
   keyFailed: 'oauth-hub n\'a pas pu remettre la clé. Réessayez dans un instant.',

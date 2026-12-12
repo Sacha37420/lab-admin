@@ -169,7 +169,25 @@ remise échoue. La clé ne vit que le temps de l'appel (`shared/modal-ia/`, `cor
 Le backend n'appelle jamais l'IA : au démarrage, `manage.py enregistrer_ia` envoie seulement la
 définition `lab-workspace` (`backend/lab-ai.json`) à oauth-hub avec le compte de service
 `lab-admin-admin` ; son échec ne bloque pas le démarrage (`api/lab_ai.py` et la commande sont des
-copies à l'identique du gabarit, vérifiées par empreinte dans les tests).
+copies à l'identique du gabarit, vérifiées par empreinte dans les tests : `LabAIIdentiteTests`).
+La définition porte le nom lisible « Espace de travail (VS Code) » (`title`, contrat v7), affiché par
+oauth-hub à la place du slug ; oauth-hub doit être déployé **avant** lab-admin quand ce champ change
+(une définition à champ inconnu y est refusée).
+
+**Lecture d'oauth-hub : condition côté oauth-hub.** La carte ne lit `GET /api/keys/` et
+`GET /api/ai/` d'oauth-hub que parce que le client `lab-admin` figure dans « Apps autorisées »
+d'oauth-hub (`trusted_clients`, en base, pas dans un `.env`) ; la clé et sa rotation demandent en
+plus la ligne `lab-admin-admin:lab-workspace:lab-admin` d'`OAUTH_HUB_AI_APPS` (`oauth-hub/.env`).
+Sans la première, la carte affiche « oauth-hub n'a pas répondu ».
+
+**Messages d'un refus** (contrat v7.1). Un `409 not_ready` d'oauth-hub est lu avec son `state` :
+« pas activée » (aucun état), « en cours de construction » (`building`, y compris pendant une
+rotation ou une mise à jour), « a échoué » (`error`), « en cours d'arrêt » (`stopping`), « doit
+être mise à jour » (`outdated`), avec le lien « Mes IA » ; `budget_reached` mène à « Mes clés ».
+Texte et libellé du lien reprennent la table d'I3 v7 (`hubAiError`, `core/modal.client.ts`) et
+sont rendus par le composant commun `<app-ai-error>` (`shared/lab-ai/`, copié à l'identique du
+gabarit) : lab-admin n'a pas de vue d'IA, donc pas de `/api/ai-status/` ni de bandeau d'état — la
+carte montre déjà l'état de l'activation.
 
 **Ce qui vient d'App Builder** est rendu en texte brut, jamais en HTML ; seuls les champs du
 contrat sont repris des réponses ; le contenu d'une graine (feuille de route, cahier des charges)
@@ -213,6 +231,8 @@ frontend/src/app/
     ma-base/          base de données, mot de passe à la demande, pgAdmin personnel
     email/            comptes d'envoi (page Services) et choix du compte d'un projet
     modal-ia/         carte « IA (Modal) » de Services et remise de la clé à l'espace
+    lab-ai/           composants communs de l'IA du lab (copie à l'identique du gabarit ;
+                      seul `ai-error` sert ici)
     env-vars/         variables d'environnement d'un projet, valeur à la demande
     job-suivi/        suivi d'une création, d'un déploiement, d'un test, de la construction d'un essai
     essai/            adresse d'essai d'un projet (/dev-<uid>/) : état, construire, arrêter —

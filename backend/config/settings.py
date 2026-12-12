@@ -132,14 +132,18 @@ KEYCLOAK_ADMIN_BASE_URL = config('KEYCLOAK_ADMIN_BASE_URL', default='http://keyc
 # compagnon existant `lab-admin-admin` (mêmes identifiants par défaut).
 LAB_AI_APP = config('LAB_AI_APP', default='lab-workspace')
 LAB_AI_OAUTH_HUB_URL = config('LAB_AI_OAUTH_HUB_URL', default='http://oauth-hub-backend:8000')
-LAB_AI_SERVICE_CLIENT_ID = config('LAB_AI_SERVICE_CLIENT_ID', default=KEYCLOAK_ADMIN_CLIENT_ID)
-LAB_AI_SERVICE_CLIENT_SECRET = config('LAB_AI_SERVICE_CLIENT_SECRET', default=KEYCLOAK_ADMIN_CLIENT_SECRET)
+# Repli par `or` et non par `default=` : une ligne `LAB_AI_SERVICE_CLIENT_SECRET=` vide dans le
+# `.env` l'emporte sur `default=` (python-decouple) et laisserait le compte de service sans secret.
+LAB_AI_SERVICE_CLIENT_ID = config('LAB_AI_SERVICE_CLIENT_ID', default='') or KEYCLOAK_ADMIN_CLIENT_ID
+LAB_AI_SERVICE_CLIENT_SECRET = config('LAB_AI_SERVICE_CLIENT_SECRET', default='') or KEYCLOAK_ADMIN_CLIENT_SECRET
 LAB_AI_KEYCLOAK_TOKEN_URL = config(
     'LAB_AI_KEYCLOAK_TOKEN_URL',
     default=f"{KEYCLOAK_ADMIN_BASE_URL.rstrip('/')}/realms/{KEYCLOAK_REALM or 'ssolab'}/protocol/openid-connect/token",
 )
-LAB_AI_WAIT_S = config('LAB_AI_WAIT_S', default=90, cast=int)
-LAB_AI_TIMEOUT_S = config('LAB_AI_TIMEOUT_S', default=120, cast=int)
+# 55 + 55 (contrat modal-ia I3 v7) : attente de démarrage + appel restent sous le `timeout = 120`
+# de gunicorn. lab-admin n'appelle pas l'IA ; gardés alignés sur le gabarit.
+LAB_AI_WAIT_S = config('LAB_AI_WAIT_S', default=55, cast=int)
+LAB_AI_TIMEOUT_S = config('LAB_AI_TIMEOUT_S', default=55, cast=int)
 
 # ── Lien de base du serveur (mêmes règles que reset_url.sh / scripts/add-user.sh) ──
 DOMAIN = config('DOMAIN', default='CHANGE_ME').strip()
