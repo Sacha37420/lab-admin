@@ -65,6 +65,10 @@ def app_required_groups() -> dict[str, list[str]]:
         compose_path = os.path.join(app_dir(name), 'docker-compose.yml')
         if not os.path.isfile(compose_path) or not os.path.isfile(opts_path):
             continue
+        # Un lien symbolique pourrait désigner n'importe quel fichier du dépôt monté
+        # (validate-app.sh le refuse aussi, mais un dossier non validé reste lisible ici).
+        if os.path.islink(opts_path) or os.path.islink(compose_path):
+            continue
         try:
             with open(opts_path, encoding='utf-8') as f:
                 content = f.read()

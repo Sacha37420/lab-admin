@@ -65,7 +65,7 @@ Précisions :
   Le quatrième profil est celui d'un compte dont l'identifiant ne peut pas servir de compte
   développeur (autre chose que des minuscules et des chiffres).
 - Le menu ne montre jamais un lien vers une page qui refuserait : trois liens pour un
-  non-administrateur, quatre pour un administrateur.
+  non-administrateur, six pour un administrateur (`frontend/src/app/app.ts`).
 - Les anciennes adresses `/outils`, `/conception`, `/code`, `/apps-hebergees` et `/debug`
   redirigent vers `/services` ou `/projets`. (`/code` est ici la route de `lab-admin` ; l'éditeur du lab, servi ailleurs sous le
   même mot, n'est pas concerné.)
@@ -242,7 +242,7 @@ frontend/src/app/
 frontend/src/styles.scss   couleurs, espacements et polices en variables CSS ; aucun composant
                            ne porte de couleur en dur
 backend/api/
-  permissions.py      IsLabAdmin
+  permissions.py      IsLabAdmin (par défaut), IsLabMember (spec-links seulement)
   authentication.py   validation du jeton Keycloak
   views.py, urls.py   les quatre vues d'administration
   infra_info.py       liens d'administration
@@ -256,7 +256,7 @@ backend/api/
 
 ## Tests
 
-**Backend** — vingt tests au dernier passage (2026-11-01, `backend/api/tests.py`). Le rôle de base
+**Backend** — 48 tests au dernier passage (2026-12-13, `backend/api/tests.py`). Le rôle de base
 de données de `lab-admin` ne peut pas créer de base de test : on lui donne un PostgreSQL jetable. Le
 plus simple, depuis la racine du dépôt du lab : `bash chantiers/tests/essai.sh lab-admin`. À la main,
 l'image `lab-admin-backend` étant construite :
@@ -273,7 +273,7 @@ docker run --rm --env-file lab-admin/.env --network lab-admin-test-net \
 docker stop lab-admin-test-pg && docker network rm lab-admin-test-net
 ```
 
-**Clients du moteur et d'App Builder** — 51 tests au dernier passage (2026-11-01), sous Node, sans navigateur ; ils
+**Clients du moteur et d'App Builder** — 146 tests au dernier passage (2026-12-13), sous Node, sans navigateur ; ils
 tiennent la méthode, le chemin et le corps de chaque appel, la lecture des erreurs, le suivi d'un
 job, l'adresse de retour, les réponses de l'API de remise telles que le contrat les écrit, le corps
 exact d'une création avec graine, et les adresses auxquelles le jeton est joint :
@@ -346,7 +346,7 @@ tiennent à jour mais que le code de ce dépôt ne lit pas.
 Réglés depuis (gardés ici pour mémoire, vérifiés le 2026-11-08 dans le code) : le schéma OpenAPI et
 Swagger n'existent qu'en `DEBUG` (`backend/config/urls.py:28`) ; le frontend ne reçoit plus le `.env`
 mais six variables (`docker-compose.yml`, service `frontend`, `environment:`) ; le backend est servi
-par gunicorn (`backend/Dockerfile:9`) ; les ports sont liés à `127.0.0.1`
+par gunicorn (`backend/Dockerfile:11`) ; les ports sont liés à `127.0.0.1`
 (`docker-compose.yml:32,62`) ; le mot de passe d'un compte créé n'est rendu que si l'email n'est pas
 parti (`UserCreationPasswordTests`) ; le test de cloisonnement existe
 (`frontend/e2e/cloisonnement.spec.ts`, joué par le moteur).

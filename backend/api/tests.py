@@ -747,3 +747,47 @@ class LabAIIdentiteTests(SimpleTestCase):
 
     def test_enregistrer_ia_identique_au_gabarit(self):
         self.assertSha256('api.management.commands.enregistrer_ia', ENREGISTRER_IA_SHA256)
+
+
+# ── Relecture « services » du 2026-12-13 : Keycloak illisible, lien symbolique ──
+
+@override_settings(KEYCLOAK_ISSUER_URI='http://keycloak:8080/realms/ssolab',
+                   KEYCLOAK_ADMIN_BASE_URL='http://keycloak:8080',
+                   KEYCLOAK_ADMIN_CLIENT_ID='lab-admin-admin',
+                   KEYCLOAK_ADMIN_CLIENT_SECRET='secret-de-test')
+class KeycloakUnreadableResponseTests(TestCase):
+    """Une réponse 200 illisible de Keycloak : 502 au corps habituel `{'error'}`, jamais un 500."""
+
+    def test_unreadable_groups_is_502(self):
+        from . import keycloak_admin
+        bad = mock.Mock(status_code=200, text='<html>')
+        bad.json.side_effect = keycloak_admin.requests.exceptions.JSONDecodeError('x', '<html>', 0)
+        with mock.patch.object(keycloak_admin, '_token', return_value='jeton'), \
+                mock.patch.object(keycloak_admin.requests, 'request', return_value=bad):
+            resp = client_for('sacha', ADMINS).get('/api/lab-users/groups/')
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(set(resp.json()), {'error'})
+
+
+class SymlinkedClientOptsTests(SimpleTestCase):
+    """Un `.keycloak-client-opts` lien symbolique n'est jamais lu (il pourrait viser un autre fichier du dépôt)."""
+
+    def test_symlinked_opts_is_ignored(self):
+        root = tempfile.mkdtemp(prefix='labroot-')
+        self.addCleanup(shutil.rmtree, root, True)
+        outside = os.path.join(root, 'hors-app.txt')
+        with open(outside, 'w') as f:
+            f.write('--require-group contenu-hors-app')
+        for name, link in (('saine', False), ('piegee', True)):
+            d = os.path.join(root, 'deploiement', name)
+            os.makedirs(d)
+            with open(os.path.join(d, 'docker-compose.yml'), 'w') as f:
+                f.write('services: {}\n')
+            opts = os.path.join(d, '.keycloak-client-opts')
+            if link:
+                os.symlink(outside, opts)
+            else:
+                with open(opts, 'w') as f:
+                    f.write('--public --require-group famille')
+        with mock.patch.object(lab_groups, '_DEV_ROOT', root):
+            self.assertEqual(lab_groups.app_required_groups(), {'saine': ['famille']})

@@ -48,6 +48,14 @@ def _base_realm() -> tuple[str, str]:
 _token_cache: dict[str, float | str] = {'value': '', 'exp': 0.0}
 
 
+def _json(resp: requests.Response):
+    """Corps JSON d'une réponse de Keycloak ; illisible ⇒ KeycloakAdminError (502), jamais un 500."""
+    try:
+        return resp.json()
+    except ValueError as exc:   # requests.JSONDecodeError en hérite
+        raise KeycloakAdminError(f'Réponse de Keycloak illisible (HTTP {resp.status_code}).') from exc
+
+
 def _token() -> str:
     now = time.time()
     if _token_cache['value'] and float(_token_cache['exp']) > now + 5:
@@ -79,9 +87,13 @@ def _token() -> str:
         raise KeycloakAdminError(
             f"Auth service account échouée (HTTP {resp.status_code}) : {resp.text[:200]}"
         )
-    data = resp.json()
-    _token_cache['value'] = data['access_token']
-    _token_cache['exp'] = now + int(data.get('expires_in', 60))
+    data = _json(resp)
+    try:
+        value, expires_in = data['access_token'], int(data.get('expires_in', 60))
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise KeycloakAdminError('Réponse de Keycloak illisible (jeton du compte de service).') from exc
+    _token_cache['value'] = value
+    _token_cache['exp'] = now + expires_in
     return str(_token_cache['value'])
 
 
@@ -105,19 +117,22 @@ def _req(method: str, path: str, **kwargs) -> requests.Response:
 
 def all_groups() -> list[dict]:
     """Tous les groupes du realm : [{id, name}]."""
-    groups = _req('GET', '/groups?briefRepresentation=true&max=200').json()
-    return [{'id': g['id'], 'name': g['name']} for g in groups]
+    groups = _json(_req('GET', '/groups?briefRepresentation=true&max=200'))
+    try:
+        return [{'id': g['id'], 'name': g['name']} for g in groups]
+    except (KeyError, TypeError) as exc:
+        raise KeycloakAdminError('Réponse de Keycloak illisible (groupes).') from exc
 
 
 # ── Utilisateurs ──────────────────────────────────────────────────────────────
 
 def find_user_by_username(username: str) -> dict | None:
-    users = _req('GET', '/users', params={'username': username, 'exact': 'true'}).json()
+    users = _json(_req('GET', '/users', params={'username': username, 'exact': 'true'}))
     return users[0] if users else None
 
 
 def find_user_by_email(email: str) -> dict | None:
-    users = _req('GET', '/users', params={'email': email, 'exact': 'true'}).json()
+    users = _json(_req('GET', '/users', params={'email': email, 'exact': 'true'}))
     return users[0] if users else None
 
 

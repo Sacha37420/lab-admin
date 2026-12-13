@@ -108,8 +108,8 @@ KEYCLOAK_ISSUER_URI = config(
 KEYCLOAK_CLIENT_ID = config('KEYCLOAK_CLIENT_ID', default='swagger-ui')
 # Groupes autorisés à utiliser l'API, séparés par des virgules. Vide ⇒ toute
 # personne authentifiée sur ce client passe. Renseigné par create-app-client.sh
-# à partir de --require-group.
-KEYCLOAK_REQUIRED_GROUPS = config('KEYCLOAK_REQUIRED_GROUPS', default='')
+# à partir de --require-group ; absent du .env ⇒ la porte du lab (fermé par défaut).
+KEYCLOAK_REQUIRED_GROUPS = config('KEYCLOAK_REQUIRED_GROUPS', default='admins,developers')
 # Prefer building the public issuer from KEYCLOAK_PUBLIC_URL + KEYCLOAK_REALM
 # (so we don't introduce a separate KEYCLOAK_PUBLIC_ISSUER_URI variable).
 KEYCLOAK_PUBLIC_URL = config('KEYCLOAK_PUBLIC_URL', default=None)
