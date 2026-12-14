@@ -170,12 +170,16 @@ export class ProjetComponent implements OnInit {
 
   // ── Tests ──────────────────────────────────────────────────────────────────
 
+  /** Demande de lancement en cours : un double clic n'envoie qu'une demande. */
+  testsStarting = signal(false);
+
   runTests(): void {
-    if (this.testsJobId()) return;
+    if (this.testsJobId() || this.testsStarting()) return;
+    this.testsStarting.set(true);
     this.testsError.set(null);
     this.engine.runTests(this.app).subscribe({
-      next: ticket => this.testsJobId.set(ticket.job_id),
-      error: err => this.onJobRefused(toEngineError(err), 'tests'),
+      next: ticket => { this.testsStarting.set(false); this.testsJobId.set(ticket.job_id); },
+      error: err => { this.testsStarting.set(false); this.onJobRefused(toEngineError(err), 'tests'); },
     });
   }
 
@@ -302,7 +306,7 @@ export class ProjetComponent implements OnInit {
       next: r => {
         this.wsBusy.set(false);
         this.wsOpened.set(null);
-        this.wsNotice.set(r.closed ? 'Éditeur fermé. Rien n\'est perdu : sources et réglages sont sur disque.' : 'L\'éditeur n\'était pas ouvert sur ce projet.');
+        this.wsNotice.set(r.closed ? 'Espace fermé. Rien n\'est perdu : sources et réglages sont sur disque.' : 'L\'espace n\'était pas ouvert sur ce projet.');
         this.project.update(p => p ? { ...p, workspace: { open: false } } : p);
       },
       error: err => { this.wsBusy.set(false); this.wsError.set(toEngineError(err)); },

@@ -53,7 +53,7 @@
         </div>
         @if (wsOpened(); as w) {
           @if (!w.github_token) {
-            <p class="pj-hint">Éditeur ouvert sur le projet d'un autre : aucun jeton GitHub n'y est injecté (<code>git push</code> n'y est pas préconfiguré).</p>
+            <p class="pj-hint">Espace ouvert sur le projet d'un autre : aucun jeton GitHub n'y est injecté (<code>git push</code> n'y est pas préconfiguré).</p>
           }
         }
         @if (wsNotice()) { <p class="pj-hint" role="status">{{ wsNotice() }}</p> }
@@ -190,7 +190,7 @@
       <div class="pj-card">
         <h2>Test de cloisonnement</h2>
         <p class="pj-hint">Vérifie dans un vrai navigateur qu'un membre des groupes autorisés entre et qu'un non-membre est refusé.</p>
-        <div><button type="button" class="btn-secondary" (click)="runTests()" [disabled]="!!testsJobId()">Lancer le test</button></div>
+        <div><button type="button" class="btn-secondary" (click)="runTests()" [disabled]="!!testsJobId() || testsStarting()">{{ testsStarting() ? 'Lancement…' : 'Lancer le test' }}</button></div>
         @if (testsError(); as e) { <p class="pj-error" role="alert">{{ e.detail }}</p> }
         @if (testsJobId()) {
           <app-job-suivi [jobId]="testsJobId()" (fini)="reload()" />

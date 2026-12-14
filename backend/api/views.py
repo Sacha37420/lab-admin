@@ -3,7 +3,9 @@ import secrets
 import string
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
+from django.core.validators import validate_email
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
@@ -108,6 +110,13 @@ class LabUserCreateView(APIView):
                 {'error': 'username, first_name, last_name et email sont requis.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # La page le vérifie aussi ; ici avant tout appel à Keycloak, qui sinon
+        # rendait 502 avec sa propre réponse, ou créait le compte selon sa version.
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            return Response({'error': "L'adresse email n'est pas valide."},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         try:
             if keycloak_admin.find_user_by_username(username):
