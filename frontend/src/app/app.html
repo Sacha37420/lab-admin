@@ -47,6 +47,7 @@
         type="button"
         (click)="toggleCollapsed()"
         [attr.aria-expanded]="!collapsed()"
+        [attr.aria-label]="collapsed() ? 'Déployer le bandeau' : 'Réduire le bandeau'"
         [title]="collapsed() ? 'Déployer le bandeau' : 'Réduire le bandeau'"
       >
         <span class="collapse-icon">{{ collapsed() ? '»' : '«' }}</span>

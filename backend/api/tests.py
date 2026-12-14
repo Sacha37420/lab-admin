@@ -410,6 +410,31 @@ class UserCreationInputTests(TestCase):
         self._refused({**self.BODY, 'groups': 'famille'})
         self._refused({**self.BODY, 'groups': [['famille']]})
 
+    def test_invalid_email_is_400(self):
+        for email in ('pas-un-email', 'nouveau@', '@exemple.org', 'a b@exemple.org'):
+            with self.subTest(email=email):
+                self._refused({**self.BODY, 'email': email})
+
+    def test_existing_username_or_email_is_409_and_creates_nothing(self):
+        for found in ('find_user_by_username', 'find_user_by_email'):
+            with self.subTest(found=found):
+                self.kc.reset_mock()
+                self.kc.find_user_by_username.return_value = None
+                self.kc.find_user_by_email.return_value = None
+                getattr(self.kc, found).return_value = {'id': 'deja-la'}
+                resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
+                self.assertEqual(resp.status_code, 409)
+                self.assertIn('error', resp.json())
+                self.kc.create_user.assert_not_called()
+                self.kc.set_password.assert_not_called()
+
+    def test_unknown_group_is_400_and_creates_nothing(self):
+        resp = self.admin.post('/api/lab-users/', {**self.BODY, 'groups': ['famille', 'inconnu']},
+                               format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('inconnu', resp.json()['error'])
+        self.kc.create_user.assert_not_called()
+
 
 # ── I8 (chantier app-builder-v2) : lien projet ↔ spécification ────────────────
 
