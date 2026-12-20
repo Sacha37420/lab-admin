@@ -4,3 +4,6 @@ dist/
 __pycache__/
 *.pyc
 .env
+
+# Réservé au cadriciel (app-sync.sh refuse un commit qui le suit)
+.keycloak-client-opts
