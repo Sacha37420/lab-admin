@@ -55,7 +55,7 @@
           </p>
         }
 
-        <button type="button" class="btn-primary" (click)="reset()">Créer un autre utilisateur</button>
+        <button type="button" class="btn-primary" (click)="askReset($any($event.currentTarget))">Créer un autre utilisateur</button>
       </div>
     </div>
 
@@ -133,6 +133,11 @@
       <button type="button" class="btn-primary" [disabled]="!formValid() || submitting()" (click)="submit()">
         {{ submitting() ? 'Création…' : 'Créer le compte' }}
       </button>
+      @if (!formValid()) {
+        <p class="password-hint">Renseignez le nom d'utilisateur, le prénom, le nom et une adresse email valide pour créer le compte.</p>
+      }
     }
   }
 </div>
+
+<app-confirm />

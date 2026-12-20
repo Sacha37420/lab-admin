@@ -218,7 +218,7 @@ export function hubAiError(out: KeyOutcome, app: string): HubAiError | null {
 
 export const MESSAGES = {
   badUid: 'Votre identifiant ne permet pas d\'ouvrir un espace de travail du lab.',
-  noWorkspace: 'Ouvrez d\'abord votre espace de travail (page d\'un projet, « Ouvrir l\'éditeur »), dans ce navigateur, puis réessayez.',
+  noWorkspace: 'Ouvrez d\'abord votre espace de travail (page d\'un projet, « Ouvrir dans VS Code »), dans ce navigateur, puis réessayez.',
   alreadySet: 'Votre espace utilise déjà Modal.',
   budget: 'Crédit Modal du mois presque épuisé : la clé n\'est plus remise jusqu\'au mois prochain.',
   forbidden: 'oauth-hub refuse cette demande pour votre compte.',

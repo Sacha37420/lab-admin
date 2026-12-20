@@ -1,7 +1,8 @@
-import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { apiUrl } from '../../core/env';
+import { ConfirmDialogComponent } from '../../shared/confirm-dialog/confirm-dialog.component';
 
 interface LabGroup { id: string; name: string; required_by: string[] }
 interface AppRequirement { name: string; required_groups: string[] }
@@ -23,12 +24,13 @@ interface CreateUserResult {
 @Component({
   selector: 'app-nouvel-utilisateur',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ConfirmDialogComponent],
   templateUrl: './nouvel-utilisateur.component.html',
   styleUrl: './nouvel-utilisateur.component.scss',
 })
 export class NouvelUtilisateurComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
+  @ViewChild(ConfirmDialogComponent) private confirmDialog?: ConfirmDialogComponent;
 
   private get apiUrl(): string { return apiUrl(); }
 
@@ -141,6 +143,17 @@ export class NouvelUtilisateurComponent implements OnInit, OnDestroy {
         this.submitting.set(false);
       },
     });
+  }
+
+  /** Le mot de passe n'est montré qu'une fois : on ne l'efface pas sans le dire. */
+  askReset(origin: HTMLElement): void {
+    if (!this.password() || !this.confirmDialog) { this.reset(); return; }
+    this.confirmDialog.ask({
+      title: 'Effacer le mot de passe de cette page ?',
+      text: "L'email n'est pas parti : ce mot de passe ne pourra plus être réaffiché. Notez-le ou copiez-le avant de continuer.",
+      confirmLabel: 'Créer un autre utilisateur',
+      danger: true,
+    }, origin, () => this.reset());
   }
 
   reset(): void {
