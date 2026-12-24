@@ -162,6 +162,10 @@ EMAIL_USE_TLS = config('SMTP_STARTTLS', default=True, cast=bool)
 EMAIL_USE_SSL = config('SMTP_SSL', default=False, cast=bool)
 DEFAULT_FROM_EMAIL = config('SMTP_FROM', default='')
 SMTP_FROM_DISPLAY = config('SMTP_FROM_DISPLAY', default='SSO Lab')
+# Délai de la connexion SMTP, en secondes. Sans lui (défaut Django : aucun), un
+# serveur SMTP qui ne répond plus bloque la création de compte indéfiniment, alors
+# que le compte Keycloak est déjà créé. Reste sous le `timeout = 120` de gunicorn.
+EMAIL_TIMEOUT = 30
 
 # Construct the issuer URL for the Swagger UI. If both public URL and realm are
 # provided, use them to form the WAN-facing issuer (e.g. https://host:port/realms/realm).

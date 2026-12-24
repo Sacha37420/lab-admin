@@ -372,6 +372,15 @@ class UserCreationPasswordTests(TestCase):
         self.assertEqual(data['password'], self._set_password())
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_smtp_connection_has_a_timeout(self):
+        # Le backend de test (locmem) n'a pas de délai : on lit celui du backend SMTP
+        # réel, que la construction ne connecte pas.
+        from django.core.mail.backends.smtp import EmailBackend
+        timeout = EmailBackend().timeout
+        self.assertIsNotNone(timeout)
+        self.assertGreater(timeout, 0)
+        self.assertLess(timeout, 120)
+
     def test_password_response_is_not_cached(self):
         with mock.patch('api.views.send_mail', side_effect=OSError('connexion refusée')):
             resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
