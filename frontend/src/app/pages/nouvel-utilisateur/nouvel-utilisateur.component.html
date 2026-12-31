@@ -33,6 +33,9 @@
           <div class="note" style="border-left-color:var(--danger); background:var(--danger-tint)">
             ⚠ Email non envoyé ({{ res.email_error }}) — communiquez le mot de passe vous-même, par un canal sûr.
           </div>
+          @if (res.email_manage_url === '/oauth-hub/email') {
+            <a class="btn-secondary mail-link" href="/oauth-hub/email" target="_blank" rel="noopener">Régler l'envoi dans oauth-hub ↗</a>
+          }
 
           <div class="password-row">
             <span class="password-label">Mot de passe</span>

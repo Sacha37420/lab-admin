@@ -311,7 +311,7 @@ Le code est copié dans les images : toute modification demande ce redéploiemen
 s'appliquent au démarrage du backend.
 
 Variables lues (fichier `.env`, non versionné ; `.env.example` en donne la liste, sauf
-`KEYCLOAK_REALM`, `KEYCLOAK_ADMIN_*` et `SMTP_*`, qui n'y figurent pas — constaté le 2026-11-08). La
+`KEYCLOAK_REALM` et `KEYCLOAK_ADMIN_*`, qui n'y figurent pas — constaté le 2026-11-08). La
 plupart sont écrites par les scripts du lab, pas à la main (`KEYCLOAK_ADMIN_CLIENT_SECRET` par
 `create-app-client.sh`).
 
@@ -326,7 +326,12 @@ plupart sont écrites par les scripts du lab, pas à la main (`KEYCLOAK_ADMIN_CL
 | `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_REALM`, `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_PUBLIC_URL` | Keycloak : client, realm, adresses interne et publique |
 | `KEYCLOAK_REQUIRED_GROUPS` | groupes admis par le backend (`admins,developers`), écrit d'après `.keycloak-client-opts` |
 | `KEYCLOAK_ADMIN_CLIENT_ID`, `KEYCLOAK_ADMIN_CLIENT_SECRET`, `KEYCLOAK_ADMIN_BASE_URL` | compte de service qui crée les comptes |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `SMTP_SSL`, `SMTP_FROM`, `SMTP_FROM_DISPLAY` | envoi de ses identifiants à un compte créé |
+| `LAB_AI_OAUTH_HUB_URL` | adresse interne d'oauth-hub : définition de l'IA, et envoi de ses identifiants à un compte créé |
+
+lab-admin n'a aucun réglage SMTP : oauth-hub envoie (`backend/api/lab_mail.py`), avec le compte de
+l'administrateur connecté, sinon celui du propriétaire de l'app, sinon le repli du lab. Un membre
+d'`admins` doit avoir autorisé `lab-admin` dans oauth-hub, « Mon email » ; sinon le compte est créé,
+mais l'email ne part pas et le mot de passe s'affiche à l'écran.
 
 Le frontend reçoit sa configuration au démarrage du conteneur : `frontend/nginx-entrypoint.sh`
 écrit `assets/env.js` (adresses de Keycloak, du backend, du moteur, de Storage, d'OAuth Hub,

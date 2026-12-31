@@ -18,6 +18,8 @@ interface CreateUserResult {
   password?: string;
   email_sent: boolean;
   email_error: string | null;
+  /** Page d'oauth-hub où corriger l'envoi, ou vide. */
+  email_manage_url: string;
 }
 
 

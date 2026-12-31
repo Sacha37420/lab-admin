@@ -150,18 +150,9 @@ DOMAIN = config('DOMAIN', default='CHANGE_ME').strip()
 SERVER_URL_WAN = config('SERVER_URL_WAN', default='')
 SERVER_URL_LAN = config('SERVER_URL_LAN', default='')
 
-# ── Email (création d'utilisateur — lien serveur + groupes + mot de passe) ─────
-# Copiées une fois, à la main, depuis sso-lab/.env dans lab-admin/.env (pas de
-# mount live de sso-lab/.env — voir docker-compose.yml).
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = config('SMTP_HOST', default='')
-EMAIL_PORT = config('SMTP_PORT', default=587, cast=int)
-EMAIL_HOST_USER = config('SMTP_USER', default='')
-EMAIL_HOST_PASSWORD = config('SMTP_PASSWORD', default='')
-EMAIL_USE_TLS = config('SMTP_STARTTLS', default=True, cast=bool)
-EMAIL_USE_SSL = config('SMTP_SSL', default=False, cast=bool)
-DEFAULT_FROM_EMAIL = config('SMTP_FROM', default='')
-SMTP_FROM_DISPLAY = config('SMTP_FROM_DISPLAY', default='SSO Lab')
+# ── Email : aucun réglage ici. Les envois passent par oauth-hub (api/lab_mail.py),
+# à l'adresse LAB_AI_OAUTH_HUB_URL. Ne pas remettre de SMTP_* : la copie du mot de
+# passe avait divergé de celle de sso-lab, et plus aucun email ne partait.
 
 # Construct the issuer URL for the Swagger UI. If both public URL and realm are
 # provided, use them to form the WAN-facing issuer (e.g. https://host:port/realms/realm).
