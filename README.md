@@ -17,21 +17,23 @@ groupe `developers` ; ce qu'il voit ensuite dépend de ce qu'il est.
 | Page | Superutilisateur du lab | Développeur | Administrateur qui ne développe pas | Membre de `developers` sans compte développeur possible |
 |---|---|---|---|---|
 | **Accueil** `/` | présentation du lab, ses chiffres, son parcours, les règles | idem ; à la première visite, son espace est préparé automatiquement | présentation, règles | présentation, règles |
-| **Services** `/services` | services communs, sa base et son pgAdmin, ses comptes d'envoi d'email, accès pour ses assistants, interfaces d'administration | services communs, sa base et son pgAdmin, ses comptes d'envoi d'email, accès pour ses assistants | services communs, interfaces d'administration | services communs |
+| **Services** `/services` | services communs, sa base et son pgAdmin, accès pour ses assistants, interfaces d'administration | services communs, sa base et son pgAdmin, accès pour ses assistants | services communs, interfaces d'administration | services communs |
 | **Projets** `/projets` | tous les projets du lab avec leur propriétaire, vue d'un développeur donné, création, « Tout tester » ; ses spécifications ; puis le bloc « Conception » | ses projets, création ; ses spécifications, construction d'une spécification prête | pas de liste, et la page dit pourquoi ; ses spécifications en lecture seule ; puis le bloc « Conception » | « aucun projet à votre nom » ; ses spécifications en lecture seule |
-| **Un projet** `/projets/<nom>` | tout projet ; sur celui d'un autre : base et email en lecture seule, variables réduites à leurs noms | ses projets | — | — |
+| **Un projet** `/projets/<nom>` | tout projet ; sur celui d'un autre : base en lecture seule, variables réduites à leurs noms | ses projets | — | — |
 | **Nouvel utilisateur** | oui | refusé | oui | refusé |
 
 Précisions :
 
 - **Services communs** : la page « Mon compte » de Keycloak, Storage (les fichiers), OAuth Hub
-  (liaison du compte GitHub). **Interfaces d'administration** : l'éditeur du code du lab, et la
-  commande de tunnel SSH qui ouvre le pgAdmin du lab et l'annuaire (phpLDAPadmin), liés à la boucle
-  locale de l'hôte (`backend/api/infra_info.py`, `admin_tunnel()`). La console Keycloak n'a plus de
-  carte depuis Keycloak 26 : Caddy ne la sert plus (`admin_tools()` rend une liste vide).
+  (liaison du compte GitHub), et Email : un lien vers « Mon email » d'oauth-hub
+  (`/oauth-hub/email`), où chacun règle son compte d'envoi. **Interfaces d'administration** :
+  l'éditeur du code du lab, et la commande de tunnel SSH qui ouvre le pgAdmin du lab et l'annuaire
+  (phpLDAPadmin), liés à la boucle locale de l'hôte (`backend/api/infra_info.py`,
+  `admin_tunnel()`). La console Keycloak n'a plus de carte depuis Keycloak 26 : Caddy ne la sert
+  plus (`admin_tools()` rend une liste vide).
 - **Un projet** : état des conteneurs, déploiement d'un commit avec suivi et journal, déploiement
   automatique, journaux, test de cloisonnement, variables d'environnement, base de données et
-  console SQL, compte d'envoi d'email, ouverture de l'éditeur (VS Code dans le navigateur),
+  console SQL, ouverture de l'éditeur (VS Code dans le navigateur),
   ouverture d'un ticket.
 - **Trois ouvertures par projet**, dans la liste comme sur la page du projet : « VS Code »
   (l'éditeur complet), « Claude Code » et « Mistral Vibe » (la conversation seule avec
@@ -79,7 +81,7 @@ Précisions :
         ▼                                          ▼
   frontend Angular ── /mcp/api ──►  moteur lab-mcp          (autre service du lab)
   (ce dépôt, frontend/)            projets, déploiements, journaux, base, éditeur,
-        │                          pgAdmin, comptes d'envoi d'email…
+        │                          pgAdmin…
         │                          Formes des réponses : lab-mcp/API.md, dans le dépôt du lab.
         │
         └── /lab-admin-api ──►  backend Django (ce dépôt, backend/)
@@ -135,7 +137,7 @@ Les gardes Angular ne sont que de l'affichage : ce sont le backend et le moteur 
 Un test vérifie, route par route et méthode par méthode, qu'un développeur non administrateur
 reçoit 403 sur tout le backend sauf `spec-links/<app>/` (`backend/api/tests.py`).
 
-**Les secrets à l'écran.** Quatre secrets passent par l'interface ; la règle est la même pour
+**Les secrets à l'écran.** Trois secrets passent par l'interface ; la règle est la même pour
 tous :
 
 | Secret | Où | Règle |
@@ -143,7 +145,6 @@ tous :
 | mot de passe de la base d'un développeur | `shared/ma-base` | demandé au moteur au clic seulement, jamais au chargement ; masqué de nouveau après 2 minutes, quand l'onglet passe à l'arrière-plan, en quittant la page |
 | mot de passe d'un compte qu'un administrateur vient de créer | `pages/nouvel-utilisateur` | masqué par défaut, affiché à la demande, mêmes effacements |
 | valeur d'une variable d'environnement d'un projet | `shared/env-vars` | la liste ne porte que les noms ; une valeur se demande au moteur au clic, une à la fois, par le propriétaire seulement ; mêmes effacements ; modifier ou supprimer ne l'affiche pas |
-| mot de passe d'un compte d'envoi d'email | `shared/email` | en écriture seule : envoyé une fois, jamais relu ni réaffiché, vidé du formulaire dès l'envoi |
 
 À ne jamais faire avec l'un d'eux : l'écrire dans `localStorage`, `sessionStorage`, un cookie, une
 URL ou la console ; le garder dans un service partagé entre pages ; l'afficher sans action de
@@ -229,7 +230,6 @@ frontend/src/app/
     nouvel-utilisateur/                  la page d'administration
   shared/
     ma-base/          base de données, mot de passe à la demande, pgAdmin personnel
-    email/            comptes d'envoi (page Services) et choix du compte d'un projet
     modal-ia/         carte « IA (Modal) » de Services et remise de la clé à l'espace
     lab-ai/           composants communs de l'IA du lab (copie à l'identique du gabarit ;
                       seul `ai-error` sert ici)
@@ -273,7 +273,7 @@ docker run --rm --env-file lab-admin/.env --network lab-admin-test-net \
 docker stop lab-admin-test-pg && docker network rm lab-admin-test-net
 ```
 
-**Clients du moteur et d'App Builder** — 146 tests au dernier passage (2026-12-13), sous Node, sans navigateur ; ils
+**Clients du moteur et d'App Builder** — 143 tests au dernier passage (2026-12-31), sous Node, sans navigateur ; ils
 tiennent la méthode, le chemin et le corps de chaque appel, la lecture des erreurs, le suivi d'un
 job, l'adresse de retour, les réponses de l'API de remise telles que le contrat les écrit, le corps
 exact d'une création avec graine, et les adresses auxquelles le jeton est joint :
@@ -328,7 +328,8 @@ plupart sont écrites par les scripts du lab, pas à la main (`KEYCLOAK_ADMIN_CL
 | `KEYCLOAK_ADMIN_CLIENT_ID`, `KEYCLOAK_ADMIN_CLIENT_SECRET`, `KEYCLOAK_ADMIN_BASE_URL` | compte de service qui crée les comptes |
 | `LAB_AI_OAUTH_HUB_URL` | adresse interne d'oauth-hub : définition de l'IA, et envoi de ses identifiants à un compte créé |
 
-lab-admin n'a aucun réglage SMTP : oauth-hub envoie (`backend/api/lab_mail.py`), avec le compte de
+lab-admin n'a aucun réglage SMTP, et ne règle plus celui des projets : tout se fait dans oauth-hub.
+Pour ses propres emails, oauth-hub envoie (`backend/api/lab_mail.py`) avec le compte de
 l'administrateur connecté, sinon celui du propriétaire de l'app, sinon le repli du lab. Un membre
 d'`admins` doit avoir autorisé `lab-admin` dans oauth-hub, « Mon email » ; sinon le compte est créé,
 mais l'email ne part pas et le mot de passe s'affiche à l'écran.
@@ -344,8 +345,6 @@ tiennent à jour mais que le code de ce dépôt ne lit pas.
 
 - **Le pgAdmin du lab et l'annuaire** ne s'ouvrent que par un tunnel SSH (commande donnée aux
   `admins` sur la page Services) : leurs ports sont liés à la boucle locale de l'hôte.
-- **Signalement d'un compte d'envoi modifié** : la page s'appuie sur ce que dit le moteur, avec un
-  repli en mémoire de session à retirer quand il ne servira plus (`core/smtp-stale.service.ts`).
 - **Un administrateur qui ne développe pas n'a plus de vue des apps du lab** (voir plus haut).
 
 Réglés depuis (gardés ici pour mémoire, vérifiés le 2026-11-08 dans le code) : le schéma OpenAPI et

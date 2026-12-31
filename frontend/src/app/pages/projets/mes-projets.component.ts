@@ -242,7 +242,7 @@ export class MesProjetsComponent implements OnInit {
     const list = this.projects();
     return q ? list.filter(p => p.name.toLowerCase().includes(q) || p.owner.toLowerCase().includes(q)) : list;
   });
-  /** « Applications déployées » / « Outils du lab », ou une seule liste si le moteur ne dit pas la nature. */
+  /** « Projets de déploiement » / « Outils de dev », ou une seule liste si le moteur ne dit pas la nature. */
   sections = computed(() => projectSections(this.visible()));
 
   // ── VS Code et conversations depuis la liste ───────────────────────────────

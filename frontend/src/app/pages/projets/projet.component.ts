@@ -14,7 +14,6 @@ import { JobSuiviComponent } from '../../shared/job-suivi/job-suivi.component';
 import { EnvVarsComponent } from '../../shared/env-vars/env-vars.component';
 import { DATE_FORMAT, shortSha } from '../../core/format';
 import { MaBaseComponent } from '../../shared/ma-base/ma-base.component';
-import { EmailProjetComponent } from '../../shared/email/email-projet.component';
 import { EssaiProjetComponent } from '../../shared/essai/essai-projet.component';
 import { SpecOrigineComponent } from '../../shared/spec-origine/spec-origine.component';
 
@@ -28,7 +27,7 @@ import { SpecOrigineComponent } from '../../shared/spec-origine/spec-origine.com
 @Component({
   selector: 'app-projet',
   standalone: true,
-  imports: [FormsModule, RouterLink, DatePipe, JobSuiviComponent, MaBaseComponent, EmailProjetComponent, EnvVarsComponent, EssaiProjetComponent, SpecOrigineComponent],
+  imports: [FormsModule, RouterLink, DatePipe, JobSuiviComponent, MaBaseComponent, EnvVarsComponent, EssaiProjetComponent, SpecOrigineComponent],
   templateUrl: './projet.component.html',
 })
 export class ProjetComponent implements OnInit {

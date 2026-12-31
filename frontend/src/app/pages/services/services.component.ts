@@ -6,7 +6,6 @@ import { EngineError, Me, Profile, profileOf, toEngineError } from '../../core/e
 import { RouterLink } from '@angular/router';
 import { apiUrl, labEnv, oauthHubApiUrl } from '../../core/env';
 import { MaBaseComponent } from '../../shared/ma-base/ma-base.component';
-import { EmailProfilsComponent } from '../../shared/email/email-profils.component';
 import { ModalIaComponent } from '../../shared/modal-ia/modal-ia.component';
 
 interface Tool { name: string; url: string; description: string }
@@ -19,8 +18,9 @@ interface Tunnel { command: string; text: string; urls: Record<string, string> }
  * `.services-grid`, `.service-card` de styles.scss — la référence visuelle).
  * Règle : un service qu'on ne peut pas ouvrir N'EST PAS AFFICHÉ.
  *
- * - tout le monde (admins et developers) : Mon compte, Storage, OAuth Hub ;
- * - développeur initialisé : Ma base + pgAdmin personnel, Email, IA (Modal) — si l'API
+ * - tout le monde (admins et developers) : Mon compte, Storage, OAuth Hub, Email
+ *   (lien vers « Mon email » d'oauth-hub : lab-admin ne garde aucun compte d'envoi) ;
+ * - développeur initialisé : Ma base + pgAdmin personnel, IA (Modal) — si l'API
  *   d'oauth-hub est configurée —, MCP ;
  * - admins : toutes les entrées de l'ancienne page Outils, telles que
  *   `GET /api/tools/` les rend (appelé pour eux SEULEMENT), plus l'éditeur du lab ;
@@ -29,7 +29,7 @@ interface Tunnel { command: string; text: string; urls: Record<string, string> }
 @Component({
   selector: 'app-services',
   standalone: true,
-  imports: [RouterLink, MaBaseComponent, EmailProfilsComponent, ModalIaComponent],
+  imports: [RouterLink, MaBaseComponent, ModalIaComponent],
   templateUrl: './services.component.html',
 })
 export class ServicesComponent implements OnInit {
