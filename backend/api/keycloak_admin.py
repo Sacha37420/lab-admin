@@ -97,6 +97,11 @@ def _token() -> str:
     return str(_token_cache['value'])
 
 
+def service_token() -> str:
+    """Jeton du compte de service, pour un autre service du lab (oauth-hub : api/lab_mail.py)."""
+    return _token()
+
+
 def _req(method: str, path: str, **kwargs) -> requests.Response:
     base, realm = _base_realm()
     url = f'{base}/admin/realms/{realm}{path}'

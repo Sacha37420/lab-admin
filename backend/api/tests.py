@@ -41,7 +41,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import URLPattern
 from rest_framework.test import APIClient
 
-from . import lab_groups, urls as api_urls
+from . import lab_groups, lab_mail, urls as api_urls
 from .authentication import KeycloakJWTAuthentication, KeycloakUser
 from .models import SpecLink
 
@@ -315,8 +315,6 @@ class AppLocationTests(TestCase):
 
 # ── Création d'utilisateur : le mot de passe ne revient que si l'email n'est pas parti ──
 
-@override_settings(EMAIL_HOST='smtp.exemple.org', DEFAULT_FROM_EMAIL='lab@exemple.org',
-                   EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
 class UserCreationPasswordTests(TestCase):
     """Lot 2 : email parti ⇒ aucune clé `password` dans la réponse ; sinon elle y est,
     et c'est bien le mot de passe posé dans Keycloak."""
@@ -339,9 +337,12 @@ class UserCreationPasswordTests(TestCase):
         self.assertEqual(kwargs, {'temporary': False})
         return pwd
 
+    def _create(self, **send):
+        with mock.patch('api.views.lab_mail.send', **send) as self.send:
+            return self.admin.post('/api/lab-users/', self.BODY, format='json')
+
     def test_email_sent_means_no_password_in_response(self):
-        from django.core import mail
-        resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
+        resp = self._create()
         self.assertEqual(resp.status_code, 201)
         data = resp.json()
         self.assertTrue(data['email_sent'])
@@ -349,34 +350,93 @@ class UserCreationPasswordTests(TestCase):
         self.assertNotIn('password', data)
         # Le mot de passe est parti par email, et nulle part ailleurs dans la réponse.
         pwd = self._set_password()
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn(pwd, mail.outbox[0].body)
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.kwargs['to'], self.BODY['email'])
+        self.assertIn(pwd, self.send.call_args.kwargs['text'])
         self.assertNotIn(pwd, resp.content.decode())
 
-    def test_email_failure_returns_the_password(self):
-        with mock.patch('api.views.send_mail', side_effect=OSError('connexion refusée')):
-            resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
+    def test_email_failure_returns_the_password_uncached(self):
+        resp = self._create(side_effect=lab_mail.MailError('aucun compte', '/oauth-hub/email'))
         self.assertEqual(resp.status_code, 201)
         data = resp.json()
         self.assertFalse(data['email_sent'])
-        self.assertIn('connexion refusée', data['email_error'])
+        self.assertEqual(data['email_error'], 'aucun compte')
+        self.assertEqual(data['email_manage_url'], '/oauth-hub/email')
         self.assertEqual(data['password'], self._set_password())
-
-    @override_settings(EMAIL_HOST='')
-    def test_smtp_not_configured_returns_the_password(self):
-        from django.core import mail
-        resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
-        self.assertEqual(resp.status_code, 201)
-        data = resp.json()
-        self.assertFalse(data['email_sent'])
-        self.assertEqual(data['password'], self._set_password())
-        self.assertEqual(len(mail.outbox), 0)
-
-    def test_password_response_is_not_cached(self):
-        with mock.patch('api.views.send_mail', side_effect=OSError('connexion refusée')):
-            resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
-        self.assertIn('password', resp.json())
         self.assertIn('no-store', resp['Cache-Control'])
+
+    def test_the_token_of_the_connected_admin_is_forwarded(self):
+        with mock.patch.object(KeycloakJWTAuthentication, '_get_jwks_client',
+                               classmethod(lambda cls: _LocalJwks())), \
+                override_settings(KEYCLOAK_CLIENT_ID='lab-admin'):
+            tok = token('sacha', ADMINS)
+            self.admin = APIClient(HTTP_AUTHORIZATION=f'Bearer {tok}')
+            self.assertEqual(self._create().status_code, 201)
+        self.assertEqual(self.send.call_args.kwargs['user_token'], tok)
+
+
+@override_settings(LAB_AI_OAUTH_HUB_URL='http://hub:8000')
+class LabMailTests(SimpleTestCase):
+    """Appel à oauth-hub : requête exacte, et chaque refus en message sans secret."""
+
+    def setUp(self) -> None:
+        p = mock.patch('api.lab_mail.keycloak_admin.service_token', return_value='jeton-service')
+        self.token = p.start()
+        self.addCleanup(p.stop)
+
+    def _send(self, status=200, body=None, **post):
+        resp = mock.Mock(status_code=status)
+        resp.json.side_effect = ValueError if body is None else None
+        resp.json.return_value = body
+        with mock.patch('api.lab_mail.requests.post', **(post or {'return_value': resp})) as self.post:
+            lab_mail.send(to='a@exemple.org', subject='S', text='mot-de-passe', user_token='jeton-admin')
+
+    def _error(self, *args, **kwargs) -> lab_mail.MailError:
+        with self.assertRaises(lab_mail.MailError) as ctx:
+            self._send(*args, **kwargs)
+        for secret in ('jeton-service', 'jeton-admin', 'mot-de-passe', 'http://hub'):
+            self.assertNotIn(secret, ctx.exception.detail)
+        return ctx.exception
+
+    def test_request(self):
+        self._send(body={'sent': True, 'source': 'user', 'refused': []})
+        (url,), kw = self.post.call_args
+        self.assertEqual(url, 'http://hub:8000/api/mail/send')
+        self.assertEqual(kw['headers'], {'Authorization': 'Bearer jeton-service', 'X-Lab-User-Token': 'jeton-admin'})
+        self.assertEqual(kw['json'], {'to': ['a@exemple.org'], 'subject': 'S', 'text': 'mot-de-passe',
+                                      'from_name': 'SSO Lab'})
+        self.assertFalse(kw['allow_redirects'])
+
+    def test_known_refusals_keep_the_message_and_the_link(self):
+        for status, code in ((409, 'no_smtp'), (502, 'smtp_error')):
+            exc = self._error(status, {'detail': 'Raison.', 'code': code, 'manage_url': '/oauth-hub/email'})
+            self.assertEqual((exc.detail, exc.manage_url), ('Raison', '/oauth-hub/email'))
+        # L'écran écrit déjà « Email non envoyé (…) ».
+        self.assertEqual(self._error(502, {'detail': 'Email non envoyé : refus.', 'code': 'smtp_error'}).detail, 'refus')
+        exc = self._error(403, {'detail': 'Jeton expiré.', 'code': 'user_token_invalid'})
+        self.assertEqual((exc.detail, exc.manage_url), ('Jeton expiré', ''))
+
+    def test_app_not_allowed_says_where_to_allow_it(self):
+        exc = self._error(403, {'detail': 'refusé'})
+        self.assertIn('pas autorisée', exc.detail)
+        self.assertEqual(exc.manage_url, '/oauth-hub/email')
+
+    def test_unexpected_answers_are_never_a_success(self):
+        for status, body in ((200, None), (200, []), (200, {'sent': False}), (302, {}), (500, None),
+                             (200, {'sent': True, 'refused': ['a@exemple.org']})):
+            with self.subTest(status=status, body=body):
+                self._error(status, body)
+
+    def test_foreign_link_is_dropped(self):
+        exc = self._error(409, {'detail': 'x', 'code': 'no_smtp', 'manage_url': 'https://ailleurs.example/'})
+        self.assertEqual(exc.manage_url, '')
+
+    def test_unreachable(self):
+        import requests
+        self._error(side_effect=requests.ConnectionError('http://hub:8000/api/mail/send'))
+        self.assertIn('peut-être parti', self._error(side_effect=requests.ReadTimeout('http://hub')).detail)
+        self.token.side_effect = lab_mail.keycloak_admin.KeycloakAdminError('réponse jeton-service')
+        self._error()
 
 
 class UserCreationInputTests(TestCase):
@@ -614,8 +674,6 @@ class KeycloakAdminErrorMessageTests(TestCase):
 
 # ── Création d'utilisateur : un corps mal formé est un refus, pas une erreur 500 ──
 
-@override_settings(EMAIL_HOST='smtp.exemple.org', DEFAULT_FROM_EMAIL='lab@exemple.org',
-                   EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
 class UserCreationBodyTests(TestCase):
 
     BODY = {'username': 'nouveau', 'first_name': 'N', 'last_name': 'U',
@@ -641,7 +699,9 @@ class UserCreationBodyTests(TestCase):
         self.kc.create_user.assert_not_called()
 
     def test_well_formed_body_still_creates(self):
-        self.assertEqual(self.admin.post('/api/lab-users/', self.BODY, format='json').status_code, 201)
+        with mock.patch('api.views.lab_mail.send'):
+            resp = self.admin.post('/api/lab-users/', self.BODY, format='json')
+        self.assertEqual(resp.status_code, 201)
 
 
 @override_settings(KEYCLOAK_REQUIRED_GROUPS='admins,developers', KEYCLOAK_CLIENT_ID='lab-admin')

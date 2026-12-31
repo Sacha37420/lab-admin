@@ -127,6 +127,19 @@ la liste des anciennes adresses redirigées (`/debug`). Relecture des affirmatio
 - [ ] Parcours réel avec un compte Modal relié (aucun le jour du chantier)
 **Vérifié le :** 2026-12-12 — backend `essai.sh lab-admin api` : 46 tests OK ; `npm run test:engine` : 145/145 ; `npx ng build` sans erreur (node:20-alpine, sous `lab-lock`) ; empreintes des copies vérifiées. Non déployé par ce lot (rapport `chantiers/modal-ia/rapports/B2-lab-admin-v7.md` à la racine du lab).
 
+## Lot 9 — Identifiants envoyés par oauth-hub   ·   statut : en cours
+**Objectif :** « Nouvel utilisateur » envoie ses emails par oauth-hub (`POST /api/mail/send`, oauth-hub#24) ; plus aucun mot de passe SMTP dans lab-admin. Constat : la copie du mot de passe Gmail dans `lab-admin/.env` avait divergé de celle de `sso-lab/.env` et plus aucun email ne partait (2026-12-30).
+**Tâches :**
+- [x] `api/lab_mail.py` (compte de service `lab-admin-admin`, jeton de l'administrateur connecté en preuve) ; `send_mail` et les réglages `SMTP_*` retirés
+- [x] Échec : raison à l'écran et lien vers oauth-hub, « Mon email » ; mot de passe rendu dans ce cas seulement, comme avant
+- [ ] Ⓟ Avant le déploiement : autoriser `lab-admin` dans oauth-hub et y poser un compte d'envoi
+- [ ] Après le déploiement : retirer les huit lignes `SMTP_*` de `lab-admin/.env`, puis créer un vrai compte
+**Tests à passer avant de clore le lot :**
+- [x] Tests backend (`UserCreationPasswordTests`, `LabMailTests`) ; `npm run test:engine` ; `npx ng build`
+- [x] Navigateur (vrais backends de lab-admin et d'oauth-hub, Keycloak et SMTP simulés) : app non autorisée, aucun compte, repli, compte de l'administrateur, compte en panne, 375 px
+- [ ] Envoi réel
+**Vérifié le :** 2026-12-31 — non déployé. Backend : 56 tests OK ; `test:engine` 146/146 ; `ng build` OK ; parcours navigateur ci-dessus OK.
+
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant
 que l'ancienne tournait, `scripts/app-test.sh` : 20 tests OK, puis `up -d --no-build` ; ports

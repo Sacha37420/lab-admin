@@ -4,13 +4,13 @@ import string
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.core.validators import validate_email
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
-from . import keycloak_admin, lab_groups, infra_info
+from . import keycloak_admin, lab_groups, lab_mail, infra_info
 from .keycloak_admin import KeycloakAdminError
+from .lab_mail import MailError
 from .models import SpecLink
 from .models_appbuilder import AppSpec as RemoteAppSpec
 from .permissions import IsLabMember
@@ -155,30 +155,26 @@ class LabUserCreateView(APIView):
             return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
         base_url = f'https://{settings.DOMAIN}' if settings.DOMAIN != 'CHANGE_ME' else settings.SERVER_URL_WAN
-        email_sent, email_error = False, None
-        if settings.EMAIL_HOST and settings.DEFAULT_FROM_EMAIL:
-            try:
-                send_mail(
-                    subject='Votre accès au SSO Lab',
-                    message=(
-                        f"Bonjour {first_name},\n\n"
-                        "Un compte vient d'être créé pour vous sur le SSO Lab.\n\n"
-                        f"Adresse du serveur : {base_url or '(non configurée)'}\n"
-                        f"Identifiant         : {username}\n"
-                        f"Mot de passe        : {password}\n"
-                        f"Groupes             : {', '.join(added_groups) or 'aucun'}\n\n"
-                        "Conservez ce mot de passe en lieu sûr — vous pourrez le changer "
-                        "une fois connecté.\n"
-                    ),
-                    from_email=f'{settings.SMTP_FROM_DISPLAY} <{settings.DEFAULT_FROM_EMAIL}>',
-                    recipient_list=[email],
-                    fail_silently=False,
-                )
-                email_sent = True
-            except Exception as exc:  # SMTP peut échouer de multiples façons — jamais fatal ici
-                email_error = str(exc)
-        else:
-            email_error = 'SMTP non configuré dans lab-admin/.env.'
+        email_error, email_manage_url = None, ''
+        try:
+            lab_mail.send(
+                to=email,
+                subject='Votre accès au SSO Lab',
+                text=(
+                    f"Bonjour {first_name},\n\n"
+                    "Un compte vient d'être créé pour vous sur le SSO Lab.\n\n"
+                    f"Adresse du serveur : {base_url or '(non configurée)'}\n"
+                    f"Identifiant         : {username}\n"
+                    f"Mot de passe        : {password}\n"
+                    f"Groupes             : {', '.join(added_groups) or 'aucun'}\n\n"
+                    "Conservez ce mot de passe en lieu sûr — vous pourrez le changer "
+                    "une fois connecté.\n"
+                ),
+                user_token=request.auth or '',
+            )
+        except MailError as exc:  # le compte existe déjà : jamais fatal ici
+            email_error, email_manage_url = exc.detail, exc.manage_url
+        email_sent = email_error is None
 
         body = {
             'username': username,
@@ -188,6 +184,7 @@ class LabUserCreateView(APIView):
             'base_url': base_url,
             'email_sent': email_sent,
             'email_error': email_error,
+            'email_manage_url': email_manage_url,
         }
         # Filet de sécurité si l'email n'est pas parti, et SEULEMENT dans ce cas :
         # le mot de passe est rendu une fois à l'admin, jamais ré-affichable
