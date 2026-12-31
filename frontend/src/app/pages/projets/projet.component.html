@@ -205,9 +205,6 @@
       <app-ma-base [database]="p.database" [actions]="!!me()?.uid && me()?.uid === p.owner"
                    [pgadminOpen]="me()?.pgadmin?.open" />
 
-      <!-- ── Email (I10) : lecture seule si ce projet n'est pas le mien ──────── -->
-      <app-email-projet [app]="p.name" [smtp]="p.smtp" [canAct]="!!me()?.uid && me()?.uid === p.owner" (applique)="reload()" />
-
       <!-- ── Accès ────────────────────────────────────────────────────────── -->
       <div class="pj-card">
         <h2>Accès</h2>
@@ -218,6 +215,8 @@
           <dt>Dépôt GitHub</dt>
           <dd>@if (repoPage(p.repo_url); as u) { <a [href]="u" target="_blank" rel="noopener">{{ u }}</a> } @else { — }</dd>
           <dt>Fichiers</dt><dd><a [href]="engine.storageUrl" target="_blank" rel="noopener">Ouvrir Storage ↗</a></dd>
+          <dt>Email</dt>
+          <dd>L'application envoie par OAuth Hub, une fois autorisée par un administrateur : <a href="/oauth-hub/email" target="_blank" rel="noopener">régler l'envoi ↗</a></dd>
           <dt>MCP</dt><dd><code>{{ p.mcp_url }}</code></dd>
         </dl>
         <h3>Console SQL</h3>

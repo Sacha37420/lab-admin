@@ -18,7 +18,7 @@ commande est en tête de `backend/api/tests.py`, ou passer par `bash chantiers/t
 ## Lot 1 — Existant : Accueil, Services, Projets, administration   ·   statut : livré
 **Objectif :** seule interface du lab multi-dev :
 - accueil et initialisation à la première connexion ;
-- Services (Keycloak, base et pgAdmin, email, Storage, OAuth Hub, MCP) ;
+- Services (Keycloak, base et pgAdmin, Email — un lien vers oauth-hub depuis le Lot 9 —, Storage, OAuth Hub, MCP) ;
 - Projets (déploiement, outils de dev, adresse d'essai, « Mes spécifications ») ;
 - pour `admins` : Nouvel utilisateur.
 **Tâches :**
@@ -48,7 +48,7 @@ commande est en tête de `backend/api/tests.py`, ou passer par `bash chantiers/t
 - [x] B5 : les cartes pgAdmin et phpLDAPadmin pointent vers `http://<IP LAN>:5050/8081` (`backend/api/infra_info.py:28-44`). Retirées (chantier failles, F10 : ces ports sont liés à `127.0.0.1`) ; à la place, pour les `admins` seulement, l'indication de tunnel SSH (`admin_tunnel()`, servie par `GET /api/tools/`, `IsLabAdmin`)
 - [ ] « éditeur ouvert » et « Fermer l'éditeur » s'affichent aussi pour une conversation (`mes-projets.component.html:45,216`, `projet.component.html:48`) : passer à « espace ouvert » et « Fermer l'espace »
 - [ ] Vue des apps pour un administrateur qui ne développe pas (perdue avec la fusion d'« Apps du lab »)
-- [ ] Retirer `core/smtp-stale.service.ts` (plus aucun moteur sans `stale` en service) ; commentaire périmé `mes-projets.component.ts:224`
+- [x] Retirer `core/smtp-stale.service.ts` (parti avec les comptes d'envoi du moteur, Lot 9, 2026-12-31) ; commentaire périmé de `mes-projets.component.ts` (noms des deux sections)
 - [x] PKCE (`pkceMethod: 'S256'`) ; ports en `${LAB_BIND_ADDR:-127.0.0.1}` (chantier failles, I1)
 **Tests à passer avant de clore le lot :**
 - [ ] `npm run test:engine` et `ng build` ; parcours `e2edev` à 390 px
@@ -127,18 +127,20 @@ la liste des anciennes adresses redirigées (`/debug`). Relecture des affirmatio
 - [ ] Parcours réel avec un compte Modal relié (aucun le jour du chantier)
 **Vérifié le :** 2026-12-12 — backend `essai.sh lab-admin api` : 46 tests OK ; `npm run test:engine` : 145/145 ; `npx ng build` sans erreur (node:20-alpine, sous `lab-lock`) ; empreintes des copies vérifiées. Non déployé par ce lot (rapport `chantiers/modal-ia/rapports/B2-lab-admin-v7.md` à la racine du lab).
 
-## Lot 9 — Identifiants envoyés par oauth-hub   ·   statut : en cours
+## Lot 9 — Identifiants envoyés par oauth-hub   ·   statut : livré
 **Objectif :** « Nouvel utilisateur » envoie ses emails par oauth-hub (`POST /api/mail/send`, oauth-hub#24) ; plus aucun mot de passe SMTP dans lab-admin. Constat : la copie du mot de passe Gmail dans `lab-admin/.env` avait divergé de celle de `sso-lab/.env` et plus aucun email ne partait (2026-12-30).
 **Tâches :**
 - [x] `api/lab_mail.py` (compte de service `lab-admin-admin`, jeton de l'administrateur connecté en preuve) ; `send_mail` et les réglages `SMTP_*` retirés
 - [x] Échec : raison à l'écran et lien vers oauth-hub, « Mon email » ; mot de passe rendu dans ce cas seulement, comme avant
 - [ ] Ⓟ Avant le déploiement : autoriser `lab-admin` dans oauth-hub et y poser un compte d'envoi
-- [ ] Après le déploiement : retirer les huit lignes `SMTP_*` de `lab-admin/.env`, puis créer un vrai compte
+- [x] Après le déploiement : retirer les huit lignes `SMTP_*` de `lab-admin/.env` (constaté le 2026-12-31 : plus aucune)
+- [x] Comptes d'envoi du moteur retirés de l'interface (chantier « smtp-apps », I2 et I3) : `shared/email/`, `core/smtp-stale.service.ts`, routes `smtp` et champ `smtp` du client ; à la place, carte « Email » de Services (pour tous) et une ligne dans « Accès » d'un projet, vers `/oauth-hub/email`. À déployer avant le moteur qui supprime ces routes
 **Tests à passer avant de clore le lot :**
 - [x] Tests backend (`UserCreationPasswordTests`, `LabMailTests`) ; `npm run test:engine` ; `npx ng build`
 - [x] Navigateur (vrais backends de lab-admin et d'oauth-hub, Keycloak et SMTP simulés) : app non autorisée, aucun compte, repli, compte de l'administrateur, compte en panne, 375 px
-- [ ] Envoi réel
-**Vérifié le :** 2026-12-31 — non déployé. Backend : 56 tests OK ; `test:engine` 146/146 ; `ng build` OK ; parcours navigateur ci-dessus OK.
+- [ ] Envoi réel (créer un vrai compte)
+- [ ] Navigateur : carte « Email » et ligne « Email » d'un projet, 375 px
+**Vérifié le :** 2026-12-31 — envoi par oauth-hub (en service, `6a09231`) : backend 56 tests OK ; `test:engine` 146/146 ; `ng build` OK ; parcours navigateur ci-dessus OK. Retrait des comptes d'envoi (non déployé, backend inchangé) : `test:engine` 143/143, `ng build` OK avec le verrou npm mis à jour.
 
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant

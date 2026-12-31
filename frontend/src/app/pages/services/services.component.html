@@ -39,11 +39,16 @@
           <div class="svc-desc">{{ me()?.eligible ? 'Relie votre compte GitHub au lab — nécessaire pour créer un projet.' : 'Relie des comptes extérieurs (GitHub…) à votre compte du lab.' }}</div>
           <div class="svc-url"><a class="svc-link" [href]="oauthHubUrl()" target="_blank" rel="noopener">Ouvrir ↗</a></div>
         </div>
+        <div class="service-card">
+          <div class="svc-name">Email</div>
+          <div class="svc-desc">Votre compte d'envoi se règle une seule fois, dans OAuth Hub (« Mon email ») : les applications autorisées envoient avec lui, ou avec le compte de repli du lab si vous n'en avez pas.</div>
+          <div class="svc-url"><a class="svc-link" href="/oauth-hub/email" target="_blank" rel="noopener">Régler mon email ↗</a></div>
+        </div>
       </div>
     </div>
 
     @if (engineDown(); as e) {
-      <p class="pj-error" role="alert">Une partie des services (base, email, assistants) n'a pas pu être chargée : {{ e.detail }}</p>
+      <p class="pj-error" role="alert">Une partie des services (base, assistants) n'a pas pu être chargée : {{ e.detail }}</p>
     }
 
     <!-- ── Développeur pas encore initialisé : dire où cela se fait ───────── -->
@@ -56,7 +61,7 @@
         <div class="services-grid svc-wide">
           <div class="service-card">
             <div class="svc-name">Votre espace n'est pas encore prêt</div>
-            <div class="svc-desc">Votre base de données, vos comptes d'envoi d'email et l'accès pour vos assistants apparaîtront ici. La préparation se fait toute seule sur la page d'accueil, en quelques secondes.</div>
+            <div class="svc-desc">Votre base de données et l'accès pour vos assistants apparaîtront ici. La préparation se fait toute seule sur la page d'accueil, en quelques secondes.</div>
             <div class="svc-url"><a class="svc-link" routerLink="/">Aller à l'accueil</a></div>
           </div>
         </div>
@@ -81,15 +86,6 @@
           </div>
         </div>
         <app-ma-base [bare]="true" [database]="me()?.database ?? null" [actions]="true" [pgadminOpen]="me()?.pgadmin?.open" />
-      </div>
-
-      <!-- ── Développeur : ses comptes d'envoi d'email ─────────────────────── -->
-      <div class="env-card">
-        <div class="env-card-header">
-          <h2>Email</h2>
-          <span class="env-path">vos comptes d'envoi</span>
-        </div>
-        <app-email-profils [bare]="true" />
       </div>
 
       <!-- ── Développeur : l'IA de son espace de travail (contrat modal-ia I6) ── -->

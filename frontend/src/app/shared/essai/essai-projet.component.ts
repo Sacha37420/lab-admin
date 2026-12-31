@@ -18,7 +18,7 @@ import { JobSuiviComponent } from '../job-suivi/job-suivi.component';
  * (un job, suivi par `app-job-suivi`) et l'arrêt.
  *
  * `canAct = false` (projet d'un autre, vu par le superutilisateur) : l'état
- * reste lisible, aucun bouton — comme « Ma base », « Email » et les variables.
+ * reste lisible, aucun bouton — comme « Ma base » et les variables.
  *
  * Rien de ce que rend le moteur n'est interprété comme du HTML ; `url` et
  * `api_url` ne deviennent des liens que s'ils passent `isPreviewUrl`.
