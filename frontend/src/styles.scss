@@ -294,6 +294,8 @@ code, pre, .mono { font-family: var(--font-mono); }
 
     &:hover { border-color: var(--danger); color: var(--danger); }
   }
+
+  .forbidden-actions { justify-content: center; a.btn-primary { text-decoration: none; } }
 }
 
 /* ─── Boutons génériques (formulaires nouvel-utilisateur, etc.) ──────── */

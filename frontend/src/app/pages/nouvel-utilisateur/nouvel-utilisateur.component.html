@@ -129,6 +129,14 @@
         </div>
       </div>
 
+      @if (devUidWarning()) {
+        <p class="pj-warn-text" role="status">
+          Avec cet identifiant, le compte entrera dans le lab mais ne pourra pas y développer : un
+          développeur a un identifiant de 2 à 31 caractères, lettres minuscules et chiffres, commençant
+          par une lettre (ni point, ni tiret, ni tiret bas).
+        </p>
+      }
+
       @if (submitError()) {
         <div class="note" style="border-left-color:var(--danger); background:var(--danger-tint)">{{ submitError() }}</div>
       }

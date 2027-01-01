@@ -9,6 +9,9 @@
     <p class="hint">
       Vos projets et les services du lab sont dans le menu.
     </p>
-    <button (click)="kc.logout()">Se déconnecter</button>
+    <div class="pj-row forbidden-actions">
+      <a routerLink="/" class="btn-primary">Retour à l'accueil</a>
+      <button type="button" (click)="kc.logout()">Se déconnecter</button>
+    </div>
   </div>
 </div>
