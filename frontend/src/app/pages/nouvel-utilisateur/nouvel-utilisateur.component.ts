@@ -97,6 +97,16 @@ export class NouvelUtilisateurComponent implements OnInit, OnDestroy {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email().trim())
   );
 
+  /**
+   * `developers` coché avec un identifiant que le moteur n'inscrira jamais (`UID_RE` de
+   * `lab-mcp/labmcp/registry.py`) : le compte entrerait, sans pouvoir créer de projet. Simple
+   * avertissement, rien n'est bloqué. En minuscules : Keycloak range les identifiants ainsi.
+   */
+  devUidWarning = computed(() =>
+    this.selectedGroups().has('developers') && this.username().trim().length > 0 &&
+    !/^[a-z][a-z0-9]{1,30}$/.test(this.username().trim().toLowerCase())
+  );
+
   ngOnInit(): void {
     this.http.get<GroupsResponse>(`${this.apiUrl}/api/lab-users/groups/`).subscribe({
       next: res => {
